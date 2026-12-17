@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+import weakref
 from collections.abc import Callable
 from typing import Any
 
@@ -11,6 +13,28 @@ from PySide6.QtCore import Signal, Slot
 from syzygy.workers.base_worker import BaseWorker, WorkerSignals
 
 logger = logging.getLogger(__name__)
+
+# Workers currently inside run(). Weak, so the registry never keeps a worker alive.
+_ACTIVE: weakref.WeakSet[FunctionWorker] = weakref.WeakSet()
+_ACTIVE_LOCK = threading.Lock()
+
+
+def cancel_all() -> int:
+    """Cancel every running FunctionWorker (used at app shutdown); returns how many.
+
+    Cancelling can't interrupt a subprocess already in flight, but it guarantees no result is
+    emitted towards widgets that are being destroyed.
+    """
+    with _ACTIVE_LOCK:
+        workers = list(_ACTIVE)
+    for worker in workers:
+        worker.cancel()
+    return len(workers)
+
+
+def active_count() -> int:
+    with _ACTIVE_LOCK:
+        return len(_ACTIVE)
 
 
 class FunctionWorkerSignals(WorkerSignals):
@@ -34,15 +58,20 @@ class FunctionWorker(BaseWorker):
         super().__init__()
         self.signals: FunctionWorkerSignals = FunctionWorkerSignals()
         self.setAutoDelete(False)
-        self._fn = fn
+        self._fn: Callable[[], Any] | None = fn
         self.request_id = request_id
         self.done = False
 
     @Slot()
     def run(self) -> None:
+        with _ACTIVE_LOCK:
+            _ACTIVE.add(self)
+        fn, self._fn = self._fn, None  # don't keep closures (e.g. package snapshots) alive
         self.signals.started.emit()
         try:
-            value = self._fn()
+            if fn is None or self.is_cancelled:
+                return  # cancelled before it started (app shutdown): emit nothing
+            value = fn()
         except Exception as exc:
             logger.exception("FunctionWorker %s failed", self.request_id)
             if not self.is_cancelled:
@@ -53,4 +82,7 @@ class FunctionWorker(BaseWorker):
                 self.signals.result.emit(self.request_id, value)
             self._emit_finished(True, "")
         finally:
+            fn = None
             self.done = True
+            with _ACTIVE_LOCK:
+                _ACTIVE.discard(self)

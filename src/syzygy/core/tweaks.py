@@ -19,6 +19,24 @@ CPUINFO = Path("/proc/cpuinfo")
 _X86_64_V3_FLAGS = {"avx", "avx2", "bmi1", "bmi2", "f16c", "fma", "movbe", "xsave"}
 
 GAMING_PACKAGES = ("steam", "lutris", "gamemode", "mangohud", "gamescope", "protontricks", "wine")
+# Host runtime the gaming RPMs expect but don't (reliably) pull in. Checked by the probe, so an
+# install where e.g. `lutris` is present but `xrandr` is not shows "Complete install":
+#  * xrandr – Lutris shells out to it for display detection and fails to start without it
+#    (TypeError on launch, lutris/lutris#6707; Arch added it as a hard dep for the same reason);
+#  * XWayland – Lutris (GTK/X11 paths), Wine and most launchers need it on Wayland compositors;
+#  * Vulkan loader + Mesa Vulkan/DRI, 64- and 32-bit – DXVK/VKD3D and 32-bit Wine games;
+#  * vulkan-tools (vulkaninfo) – used to diagnose Vulkan in Lutris/Steam;
+#  * cabextract, unzip – used by Lutris installer scripts.
+GAMING_RUNTIME = (
+    "xrandr", "xorg-x11-server-Xwayland",
+    "vulkan-tools", "vulkan-loader", "vulkan-loader.i686",
+    "mesa-vulkan-drivers", "mesa-vulkan-drivers.i686", "mesa-dri-drivers.i686",
+    "cabextract", "unzip",
+)
+# Installed best-effort only (not probed): names that vary by release or may be absent from a
+# spin's repos. 7zip replaced p7zip in Fedora 44; 32-bit GameMode/MangoHud for 32-bit games.
+GAMING_OPTIONAL = ("7zip", "gamemode.i686", "mangohud.i686")
+LUTRIS_FLATPAK = "net.lutris.Lutris"
 CODEC_EXTRAS = ("gstreamer1-plugins-bad-freeworld", "gstreamer1-plugins-ugly",
                 "gstreamer1-plugin-libav", "lame")
 # Explicit PCM / WAV coverage: GStreamer base+good (audioconvert, wavparse/wavenc, rawaudio),
@@ -146,9 +164,15 @@ fi
     return ["bash", "-c", script]
 
 def cmd_install_gaming_meta() -> list[str]:
+    packages = " ".join((*GAMING_PACKAGES, *GAMING_RUNTIME, *GAMING_OPTIONAL))
     script = f"""set -e
 {_ensure_rpmfusion(nonfree=True)}
-{_dnf()} install -y {_skip_unavailable()} {" ".join(GAMING_PACKAGES)}"""
+{_dnf()} install -y {_skip_unavailable()} {packages}
+if command -v xrandr >/dev/null 2>&1; then
+    echo "xrandr present – Lutris display detection OK"
+else
+    echo "WARNING: xrandr is still missing – Lutris may fail to start." >&2
+fi"""
     return ["bash", "-c", script]
 
 def cmd_install_protonup_qt() -> list[str]:
@@ -224,18 +248,23 @@ def _probe_codecs(env: _Env) -> TweakState:
 
 
 def _probe_gaming(env: _Env) -> TweakState:
-    present = installed_rpms(GAMING_PACKAGES)
-    missing = [p for p in GAMING_PACKAGES if p not in present]
-    if not missing:
-        return TweakState(active=True)
+    present = installed_rpm_specs((*GAMING_PACKAGES, *GAMING_RUNTIME))
+    missing_apps = [p for p in GAMING_PACKAGES if p not in present]
+    missing_runtime = [p for p in GAMING_RUNTIME if p not in present]
+    if not missing_apps:
+        # Apps are there; anything runtime-related missing → card offers "Complete install".
+        note = f"Missing: {', '.join(missing_runtime)}" if missing_runtime else ""
+        if "lutris" in present and "xrandr" in missing_runtime:
+            note += " – Lutris won't start without xrandr."
+        return TweakState(active=True, note=note)
     notes = []
     warning = ""
     if not (env.rpmfusion_free and env.rpmfusion_nonfree):
         notes.append("RPM Fusion Free + Nonfree (Steam) will be enabled automatically.")
         warning = ("This first installs the RPM Fusion Free and Nonfree release packages "
                    "(community repositories) and imports their signing keys.")
-    if present:
-        notes.append(f"Missing: {', '.join(missing)}")
+    if any(p in present for p in GAMING_PACKAGES):
+        notes.append(f"Missing: {', '.join(missing_apps + missing_runtime)}")
     return TweakState(active=False, note=" ".join(notes), warning=warning)
 
 
@@ -318,7 +347,9 @@ def build_registry(env_factory: Callable[[], _Env] = _env) -> list[Tweak]:
               "Install", cmd_install_multimedia_codecs, True, lambda: _probe_codecs(env()),
               ("packages", "repos")),
         Tweak("gaming", "Gaming Meta",
-              "Steam, Lutris, GameMode, MangoHud, Gamescope, Protontricks and Wine.",
+              "Steam, Lutris, GameMode, MangoHud, Gamescope, Protontricks and Wine, plus the "
+              "runtime they need on Wayland: xrandr, XWayland, Vulkan and 32-bit Mesa. "
+              f"Prefer a sandboxed Lutris? flatpak install flathub {LUTRIS_FLATPAK}",
               "Install", cmd_install_gaming_meta, True, lambda: _probe_gaming(env()),
               ("packages", "repos")),
         Tweak("protonup", "ProtonUp-Qt",

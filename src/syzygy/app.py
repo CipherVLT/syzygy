@@ -4,11 +4,16 @@ import logging
 import os
 import sys
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtWidgets import QApplication
 
 from syzygy.ui import theme
 from syzygy.ui.main_window import MainWindow
+from syzygy.workers import function_worker
+
+logger = logging.getLogger(__name__)
+
+SHUTDOWN_GRACE_MS = 2000
 
 # Benign Qt warnings on Fedora/Wayland:
 #  * qt.qpa.services – portal can't map app-id "syzygy" until syzygy.desktop is installed
@@ -28,6 +33,22 @@ def _silence_benign_qt_warnings() -> None:
     os.environ["QT_LOGGING_RULES"] = ";".join([*_QUIET_QT_CATEGORIES, *rules])
 
 
+def _drain_thread_pool(timeout_ms: int = SHUTDOWN_GRACE_MS) -> bool:
+    """Stop background queries before Python tears down (True if the pool emptied in time).
+
+    Queued queries are dropped, running ones are cancelled (no results delivered to widgets
+    being destroyed). A query blocked in a subprocess (e.g. a 300 s `dnf check-update`) can't
+    be interrupted, so we wait briefly instead of forever.
+    """
+    pool = QThreadPool.globalInstance()
+    cancelled = function_worker.cancel_all()
+    pool.clear()
+    done = pool.waitForDone(timeout_ms)
+    if cancelled or not done:
+        logger.info("Shutdown: cancelled %d background queries; pool idle=%s", cancelled, done)
+    return done
+
+
 def main() -> int:
     _silence_benign_qt_warnings()
     logging.basicConfig(
@@ -42,7 +63,7 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("Syzygy")
-    app.setApplicationVersion("0.3.6")
+    app.setApplicationVersion("0.3.7")
     app.setOrganizationName("Syzygy")
     app.setDesktopFileName("syzygy")
 
@@ -53,4 +74,14 @@ def main() -> int:
     window = MainWindow()
     window.show()
 
-    return app.exec()
+    code = app.exec()
+    if not _drain_thread_pool():
+        # Worker threads still blocked in a subprocess would run Python code during interpreter
+        # finalization and can crash it. What's left is read-only queries, or a transaction the
+        # user chose to abandon with "Quit now" ("Close when finished" waits for those).
+        logger.warning("Background queries still running at exit; exiting immediately")
+        logging.shutdown()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
+    return code

@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 
 from syzygy.ui import theme
 
+MAX_OUTPUT_LINES = 20_000
+
 
 class TaskDialog(QDialog):
     """Live output for a long-running command: glass panel + embedded terminal."""
@@ -61,6 +63,8 @@ class TaskDialog(QDialog):
         self.output.setObjectName("terminalOutput")
         self.output.setReadOnly(True)
         self.output.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
+        # Bound memory for very chatty transactions (oldest lines are dropped).
+        self.output.document().setMaximumBlockCount(MAX_OUTPUT_LINES)
         mono = QFont("JetBrains Mono")
         mono.setStyleHint(QFont.StyleHint.Monospace)
         mono.setPointSize(10)

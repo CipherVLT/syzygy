@@ -50,6 +50,7 @@ class InstalledTab(QWidget):
         self._inventory: InstalledInventory | None = None
         self._loaded_once = False
         self._loading = False
+        self._reload_pending = False  # a reload arrived while one was running
         self._request_id = 0
         self._workers: list[FunctionWorker] = []
         self._filtered: list[Package] = []
@@ -152,6 +153,11 @@ class InstalledTab(QWidget):
         """Reload the inventory in the background; current cards stay visible meanwhile."""
         if not self._loaded_once:
             return  # first showEvent will load; don't spend startup time on a hidden tab
+        if self._loading:
+            # Coalesce: one load at a time (rpm -qa + dnf repoquery are heavy). The running
+            # one finishes, then exactly one more runs with fresh data.
+            self._reload_pending = True
+            return
         self._request_id += 1
         self._loading = True
         self.progress.show()
@@ -196,6 +202,10 @@ class InstalledTab(QWidget):
 
     def _finish_loading(self) -> None:
         self._loading = False
+        if self._reload_pending:
+            self._reload_pending = False
+            self.reload()
+            return
         self.progress.hide()
         self.refresh_btn.setEnabled(self._busy_key is None)
 

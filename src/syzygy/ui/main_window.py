@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import Qt, Slot
+from PySide6.QtCore import Qt, QTimer, Slot
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -216,18 +216,47 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 – Qt override
         if self._transaction_running():
-            answer = QMessageBox.warning(
-                self,
-                "Task still running",
-                "A package or system task is still running. Quitting now may leave it "
-                "half-finished.\n\nQuit anyway?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle("Task still running")
+            box.setText(
+                "A package or system task is still running.\n\n"
+                "Quitting now closes its output pipe, which can stop DNF in the middle of a "
+                "transaction. Syzygy can instead hide and quit by itself when the task is done."
             )
-            if answer != QMessageBox.StandardButton.Yes:
+            wait_btn = box.addButton("Close when finished", QMessageBox.ButtonRole.AcceptRole)
+            quit_btn = box.addButton("Quit now", QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.setDefaultButton(wait_btn)
+            box.exec()
+            clicked = box.clickedButton()
+            if clicked is wait_btn:
+                event.ignore()
+                self._quit_when_idle()
+                return
+            if clicked is not quit_btn:
                 event.ignore()
                 return
         super().closeEvent(event)
+
+    def _quit_when_idle(self) -> None:
+        """Hide the window but keep draining the running task's output, then quit."""
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            app.setQuitOnLastWindowClosed(False)
+        self.hide()
+        self._idle_timer = QTimer(self)
+        self._idle_timer.setInterval(500)
+        self._idle_timer.timeout.connect(self._quit_if_idle)
+        self._idle_timer.start()
+        logger.info("Window hidden; quitting when the running task finishes")
+
+    @Slot()
+    def _quit_if_idle(self) -> None:
+        if not self._transaction_running():
+            self._idle_timer.stop()
+            logger.info("Task finished; quitting")
+            QApplication.quit()
 
     def _update_theme_button(self) -> None:
         name = theme.current_theme()

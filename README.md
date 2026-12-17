@@ -82,6 +82,26 @@ Click the **◐** pill (top right) to cycle **Glass → Mocha → Latte**; the c
 Shortcuts: `Ctrl+F` search · `F5` refresh tab · `Alt+1…0` jump to tab ·
 `Ctrl+Tab` / `Ctrl+PgDn` next tab · `Ctrl+Q` quit.
 
+## Notes
+
+- **Gaming Meta** installs Steam, Lutris, GameMode, MangoHud, Gamescope, Protontricks and Wine
+  *plus* the runtime they need on Wayland: `xrandr` (Lutris won't start without it),
+  XWayland, Vulkan loader + Mesa Vulkan/DRI (64- and 32-bit), `vulkan-tools`, `cabextract`,
+  `unzip`, and best-effort `7zip` / 32-bit GameMode + MangoHud. If the apps are installed but
+  runtime pieces are missing, the card shows **Complete install**. Prefer a sandboxed
+  Lutris? `flatpak install flathub net.lutris.Lutris`.
+- **Closing during a transaction**: choose *Close when finished* – Syzygy hides and quits by
+  itself when DNF is done. *Quit now* closes DNF's output pipe and can interrupt it.
+
+## Tests
+
+```bash
+python3 -m pip install pytest   # or: pip install -e '.[dev]'
+make test                       # = python3 -m pytest -q
+```
+
+Core tests need no Qt; worker tests run when PySide6 is installed (e.g. inside `.venv`).
+
 ## Architecture
 
 ```

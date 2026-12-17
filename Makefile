@@ -1,4 +1,4 @@
-.PHONY: install run dev dev-run update uninstall clean
+.PHONY: install run dev dev-run update uninstall clean test
 
 install:
 	./build.sh
@@ -21,3 +21,6 @@ uninstall:
 clean:
 	rm -rf .venv dist build *.egg-info src/*.egg-info
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +
+
+test:
+	python3 -m pytest -q

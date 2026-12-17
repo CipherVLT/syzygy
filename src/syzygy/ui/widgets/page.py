@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from syzygy.ui.widgets.task_runner import CommandTask
+from syzygy.workers.coalescer import QueryCoalescer
 from syzygy.workers.function_worker import FunctionWorker
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,10 @@ class BasePage(QWidget):
         self._next_request = 0
         self._latest: dict[str, int] = {}
         self._queries: dict[int, tuple[str, Callable[[Any], None], Callable[[str], None] | None]] = {}
+        # At most one in-flight + one pending query per key (see workers/coalescer.py).
+        self._coalescer: QueryCoalescer[
+            tuple[Callable[[], Any], Callable[[Any], None], Callable[[str], None] | None]
+        ] = QueryCoalescer()
         self._tracked: list[QWidget] = []
         self._busy = False
         self._loaded_once = False
@@ -178,7 +183,25 @@ class BasePage(QWidget):
         on_result: Callable[[Any], None],
         on_error: Callable[[str], None] | None = None,
     ) -> None:
-        """Run ``fn`` off the UI thread; only the newest request per ``key`` is delivered."""
+        """Run ``fn`` off the UI thread; only the newest request per ``key`` is delivered.
+
+        Requests are coalesced per key: while one runs, newer requests wait (only the latest is
+        kept) and the running one's result is discarded as stale. This bounds concurrent
+        subprocesses per data source to one, however often refreshes are triggered.
+        """
+        if self._coalescer.submit(key, (fn, on_result, on_error)):
+            self._start_query(key, fn, on_result, on_error)
+        else:
+            self._latest[key] = -1  # the in-flight result is now stale
+            self._update_progress()
+
+    def _start_query(
+        self,
+        key: str,
+        fn: Callable[[], Any],
+        on_result: Callable[[Any], None],
+        on_error: Callable[[str], None] | None,
+    ) -> None:
         self._next_request += 1
         request_id = self._next_request
         self._latest[key] = request_id
@@ -196,11 +219,17 @@ class BasePage(QWidget):
         self, request_id: int
     ) -> tuple[Callable[[Any], None], Callable[[str], None] | None] | None:
         entry = self._queries.pop(request_id, None)
-        self._update_progress()
         if entry is None:
+            self._update_progress()
             return None
         key, on_result, on_error = entry
-        if self._latest.get(key) != request_id:
+        stale = self._latest.get(key) != request_id
+        queued = self._coalescer.complete(key)
+        if queued is not None:
+            self._start_query(key, *queued)
+        self._workers = [w for w in self._workers if not w.done]
+        self._update_progress()
+        if stale:
             return None  # superseded by a newer request for the same key
         return on_result, on_error
 
@@ -223,6 +252,10 @@ class BasePage(QWidget):
 
     def _update_progress(self) -> None:
         self.progress.setVisible(bool(self._queries))
+
+    def pending_query_count(self) -> int:
+        """In-flight queries (for diagnostics/tests)."""
+        return len(self._queries)
 
     # ================================================================== busy state
     @property

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import functools
 import logging
 import platform
 import re
 import shutil
-from collections.abc import Iterable
+import threading
+import time
+from collections.abc import Callable, Iterable
 from dataclasses import replace
-from functools import lru_cache
+from typing import Generic, TypeVar
 
 from syzygy.core.models import Package, PackageSource, PackageStatus
 from syzygy.core.system import runner
@@ -19,7 +22,44 @@ def _dnf_bin() -> str:
     return "dnf5" if shutil.which("dnf5") else "dnf"
 
 
-@lru_cache(maxsize=1)
+_T = TypeVar("_T")
+INSTALLED_CACHE_TTL = 30.0  # seconds
+
+
+class TTLCache(Generic[_T]):
+    """A zero-argument function cached for ``seconds`` (thread-safe, with ``cache_clear``).
+
+    The installed-package sets used to be cached forever, so changes made outside Syzygy
+    (dnf in a terminal) never showed up in Search until a Syzygy transaction cleared them.
+    The lock also stops two concurrent searches from each running ``rpm -qa``.
+    """
+
+    def __init__(self, fn: Callable[[], _T], seconds: float) -> None:
+        functools.update_wrapper(self, fn)
+        self._fn = fn
+        self._seconds = seconds
+        self._lock = threading.Lock()
+        self._value: _T | None = None
+        self._stamp: float | None = None
+
+    def __call__(self) -> _T:
+        with self._lock:
+            if self._stamp is not None and time.monotonic() - self._stamp < self._seconds:
+                return self._value  # type: ignore[return-value]
+            value = self._fn()
+            self._value, self._stamp = value, time.monotonic()
+            return value
+
+    def cache_clear(self) -> None:
+        with self._lock:
+            self._value, self._stamp = None, None
+
+
+def ttl_cache(seconds: float) -> Callable[[Callable[[], _T]], TTLCache[_T]]:
+    return lambda fn: TTLCache(fn, seconds)
+
+
+@ttl_cache(INSTALLED_CACHE_TTL)
 def get_installed_names() -> set[str]:
     result = runner.run(["rpm", "-qa", "--qf", "%{name}\n"], timeout=20)
     if not result.stdout:
@@ -27,7 +67,7 @@ def get_installed_names() -> set[str]:
     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
 
 
-@lru_cache(maxsize=1)
+@ttl_cache(INSTALLED_CACHE_TTL)
 def get_installed_flatpak_ids() -> set[str]:
     result = runner.run(["flatpak", "list", "--app", "--columns=application"], timeout=15)
     if not result.stdout:

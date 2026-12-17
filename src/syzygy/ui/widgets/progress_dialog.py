@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Slot
+import time
+
+from PySide6.QtCore import QTimer, Slot
 from PySide6.QtGui import QCloseEvent, QFont, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
@@ -8,13 +10,14 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QPushButton,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from syzygy.ui import theme
+from syzygy.core.progress import format_elapsed, parse_step
 
 MAX_OUTPUT_LINES = 20_000
 
@@ -30,8 +33,6 @@ class TaskDialog(QDialog):
         self.resize(780, 520)
         self.setMinimumSize(560, 360)
         self._running = True
-        if theme.is_translucent():
-            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -50,6 +51,12 @@ class TaskDialog(QDialog):
         self.status_lbl = QLabel("Running…")
         self.status_lbl.setObjectName("dialogStatus")
         layout.addWidget(self.status_lbl)
+
+        # Activity: indeterminate until the output reports a step counter ([3/12] …).
+        self.activity = QProgressBar()
+        self.activity.setRange(0, 0)
+        self.activity.setTextVisible(False)
+        layout.addWidget(self.activity)
 
         terminal = QFrame()
         terminal.setObjectName("terminal")
@@ -84,6 +91,12 @@ class TaskDialog(QDialog):
         btn_row.addWidget(self.btn_close)
         layout.addLayout(btn_row)
 
+        self._state = "running"
+        self._started = time.monotonic()
+        self._tick = QTimer(self)
+        self._tick.setInterval(1000)
+        self._tick.timeout.connect(self._update_title)
+        self._tick.start()
         self._set_state("running")
 
     # ------------------------------------------------------------------ output
@@ -92,6 +105,12 @@ class TaskDialog(QDialog):
         self.output.moveCursor(QTextCursor.MoveOperation.End)
         self.output.insertPlainText(line + "\n")
         self.output.moveCursor(QTextCursor.MoveOperation.End)
+        step = parse_step(line)
+        if step is not None and self._running:
+            done, total = step
+            if self.activity.maximum() != total:
+                self.activity.setRange(0, total)
+            self.activity.setValue(done)
 
     @Slot()
     def _copy_output(self) -> None:
@@ -103,8 +122,22 @@ class TaskDialog(QDialog):
             label.setProperty("state", state)
             label.style().unpolish(label)
             label.style().polish(label)
-        dots = {"running": "●  running", "success": "●  finished", "failure": "●  failed"}
-        self.terminal_title.setText(dots.get(state, "●  output"))
+        self._state = state
+        self.activity.setVisible(state == "running")
+        if state == "running":
+            self.activity.setRange(0, 0)
+            self._started = time.monotonic()
+            self._tick.start()
+        else:
+            self._tick.stop()
+        self._update_title()
+
+    def _update_title(self) -> None:
+        names = {"running": "running", "success": "finished", "failure": "failed"}
+        text = f"●  {names.get(self._state, 'output')}"
+        if self._state == "running":
+            text += f" · {format_elapsed(time.monotonic() - self._started)}"
+        self.terminal_title.setText(text)
 
     @property
     def is_running(self) -> bool:

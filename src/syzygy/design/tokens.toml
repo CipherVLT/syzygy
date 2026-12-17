@@ -1,0 +1,130 @@
+# Syzygy design tokens – the single source of truth for colours, materials and backdrops.
+#
+# Read by the Python UI (syzygy.design) and, later, by the Rust UI spikes. Keep this file
+# toolkit-neutral: plain strings, numbers and CSS-style colours only.
+#
+# ── The three appearance axes (independent of each other) ────────────────────────────────
+#   scheme    system | light | dark          what colours   (system -> follow the OS)
+#   material  solid  | translucent           how opaque     (glass is an *effect*, not a theme)
+#   backdrop  auto   | compositor | none     who blurs      (only matters when translucent)
+#
+# ── Resolution algorithm (a Rust implementation must match this exactly) ─────────────────
+#   1. scheme:   system -> light/dark from the OS colour-scheme, "dark" when unknown.
+#   2. backdrop: auto -> "compositor" if the desktop is known to blur this window, else "none".
+#                solid material ignores backdrop.
+#   3. window alpha = [backdrop.<compositor|none>].<scheme>
+#   4. each token in [scheme.<s>.tokens] is either
+#        * a string          -> used as is (text, accents, popups ...), or
+#        * { solid, glass }  -> material "solid"       : `solid`
+#                               material "translucent" : `glass`  (a CSS colour/size string), or
+#        * { solid, glass, a } -> translucent: rgba(glass, a), where a is a number or "window"
+#                                 (= the window alpha from step 3).
+#
+# ── The "one translucent layer" rule ─────────────────────────────────────────────────────
+#   * Only the main window root is blended with the desktop; its alpha comes from the backdrop.
+#   * Everything inside is a light *wash* (white/black at <= 0.30 alpha) that lifts or sinks the
+#     root colour. Washes never blur anything themselves.
+#   * Dialogs, menus, popups and tooltips are always opaque (dialog_bg, popup_bg, tooltip_bg):
+#     a second translucent window stacked on a compositor-blurred one would be blurred twice.
+#   * With backdrop "compositor" the compositor does the only blur, so the root can be fairly
+#     transparent. With backdrop "none" nothing blurs, so the root stays almost opaque: a
+#     tint, not a see-through window.
+
+schema = 1
+
+[backdrop.compositor]
+dark = 0.80
+light = 0.90
+
+[backdrop.none]
+dark = 0.93
+light = 0.96
+
+# ═════════════════════════════════════════════════════════════════════════ Dark
+[scheme.dark]
+label = "Dark"
+palette = "catppuccin-mocha"   # internal name only, never shown to users
+dark = true
+
+[scheme.dark.tokens]
+window_bg      = { solid = "#1e1e2e", glass = "#11111b", a = "window" }
+root_border    = { solid = "#1e1e2e", glass = "#ffffff", a = 0.10 }
+root_radius    = { solid = "0px", glass = "14px" }
+surface        = { solid = "#26263a", glass = "#ffffff", a = 0.045 }
+surface_hover  = { solid = "#313244", glass = "#ffffff", a = 0.085 }
+border         = { solid = "#313244", glass = "#ffffff", a = 0.08 }
+border_strong  = { solid = "#45475a", glass = "#ffffff", a = 0.18 }
+input_bg       = { solid = "#181825", glass = "#000000", a = 0.28 }
+table_bg       = { solid = "#181825", glass = "#000000", a = 0.22 }
+table_alt      = { solid = "#1e1e2e", glass = "#ffffff", a = 0.025 }
+terminal_bg    = { solid = "#11111b", glass = "#08080e", a = 0.78 }
+pill_bg        = { solid = "#26263a", glass = "#ffffff", a = 0.05 }
+pill_hover     = { solid = "#313244", glass = "#ffffff", a = 0.10 }
+sidebar_bg     = { solid = "#181825", glass = "#000000", a = 0.20 }
+row_alt        = { solid = "#11111b", glass = "#000000", a = 0.28 }
+scroll_handle  = { solid = "#45475a", glass = "#ffffff", a = 0.16 }
+
+text           = "#e4e8f7"
+subtext        = "#a6adc8"
+muted          = "#7f849c"
+accent         = "#89b4fa"
+accent_hover   = "#b4befe"
+accent_text    = "#11111b"
+accent_soft    = "rgba(137, 180, 250, 0.16)"
+accent_border  = "rgba(137, 180, 250, 0.55)"
+danger         = "#f38ba8"
+danger_soft    = "rgba(243, 139, 168, 0.16)"
+success        = "#a6e3a1"
+warning        = "#f9e2af"
+selection      = "rgba(137, 180, 250, 0.24)"
+terminal_text  = "#cdd6f4"
+glow           = "#89b4fa"
+# always opaque (one-translucent-layer rule)
+popup_bg       = "#181825"
+tooltip_bg     = "#232336"
+dialog_bg      = "#1e1e2e"
+dialog_border  = "#45475a"
+
+# ═════════════════════════════════════════════════════════════════════════ Light
+[scheme.light]
+label = "Light"
+palette = "catppuccin-latte"
+dark = false
+
+[scheme.light.tokens]
+window_bg      = { solid = "#eff1f5", glass = "#eff1f5", a = "window" }
+root_border    = { solid = "#eff1f5", glass = "#000000", a = 0.10 }
+root_radius    = { solid = "0px", glass = "14px" }
+surface        = { solid = "#ffffff", glass = "#ffffff", a = 0.55 }
+surface_hover  = { solid = "#e6e9ef", glass = "#ffffff", a = 0.80 }
+border         = { solid = "#ccd0da", glass = "#000000", a = 0.10 }
+border_strong  = { solid = "#acb0be", glass = "#000000", a = 0.22 }
+input_bg       = { solid = "#ffffff", glass = "#ffffff", a = 0.60 }
+table_bg       = { solid = "#ffffff", glass = "#ffffff", a = 0.50 }
+table_alt      = { solid = "#f5f6f9", glass = "#000000", a = 0.03 }
+terminal_bg    = { solid = "#1e1e2e", glass = "#1e1e2e", a = 0.90 }
+pill_bg        = { solid = "#ffffff", glass = "#ffffff", a = 0.55 }
+pill_hover     = { solid = "#e6e9ef", glass = "#ffffff", a = 0.85 }
+sidebar_bg     = { solid = "#e6e9ef", glass = "#000000", a = 0.05 }
+row_alt        = { solid = "#e6e9ef", glass = "#000000", a = 0.06 }
+scroll_handle  = { solid = "#bcc0cc", glass = "#000000", a = 0.22 }
+
+text           = "#4c4f69"
+subtext        = "#5c5f77"
+muted          = "#8c8fa1"
+accent         = "#1e66f5"
+accent_hover   = "#7287fd"
+accent_text    = "#ffffff"
+accent_soft    = "rgba(30, 102, 245, 0.12)"
+accent_border  = "rgba(30, 102, 245, 0.55)"
+danger         = "#d20f39"
+danger_soft    = "rgba(210, 15, 57, 0.10)"
+success        = "#40a02b"
+warning        = "#df8e1d"
+selection      = "rgba(30, 102, 245, 0.18)"
+terminal_text  = "#cdd6f4"
+glow           = "#1e66f5"
+popup_bg       = "#eff1f5"
+tooltip_bg     = "#ffffff"
+dialog_bg      = "#eff1f5"
+dialog_border  = "#acb0be"

@@ -67,17 +67,33 @@ with a launcher in `/usr/local/bin` and a desktop entry + icon in `/usr/local/sh
 If Qt reports it cannot load the `xcb` platform plugin on X11, install
 `sudo dnf install xcb-util-cursor`.
 
-## Themes
+## Appearance
 
-Click the **◐** pill (top right) to cycle **Glass → Mocha → Latte**; the choice is remembered.
+Click the **◐** pill (top right). Three independent choices, applied live and remembered:
 
-- **Glass** – translucent dark acrylic. Qt paints semi-transparent surfaces; the frosted
-  *blur* comes from your Wayland compositor. Enable blur there (e.g. Hyprland:
-  `decoration { blur { enabled = true } }`) and it applies to Syzygy (app-id `syzygy`).
-  Without compositor blur it renders as tinted see-through glass.
-- **Mocha / Latte** – opaque Catppuccin dark / light.
-- `SYZYGY_GLASS=0 syzygy` starts with translucency disabled (for X11 without a compositor or
-  if your desktop draws translucent windows badly).
+| Axis | Options | Meaning |
+|------|---------|---------|
+| Colour scheme | System · Light · Dark | System follows the desktop's light/dark setting |
+| Material | Solid · Translucent | Translucent is the "glass" effect – it works with Light *and* Dark |
+| Backdrop | Auto · Compositor blur · None | Who blurs what is behind the window |
+
+A Wayland app cannot blur the desktop itself – only the compositor can. **Auto** checks whether
+yours already does and, if so, lets it do the only blur (Syzygy's cards stay light washes, never
+a second blur). If it can't tell, Syzygy uses a nearly opaque tint instead.
+Detected today: **mangowm/mangowc** (`blur=` and `noblur` window rules in
+`~/.config/mango/config.conf`), **Hyprland** (`hyprctl`), GNOME (no blur). KDE/sway/niri report
+"unknown" – pick *Compositor blur* manually there if your setup blurs Syzygy (app-id `syzygy`).
+
+Dialogs, menus and tooltips are always opaque, so two translucent windows never stack.
+The window's material is fixed when it is created: Translucent → Solid applies instantly,
+Solid → Translucent after a restart.
+
+All colours live in one file, `src/syzygy/design/tokens.toml`, written so a future non-Qt UI can
+read it too (the file documents the resolution algorithm).
+
+Overrides: `SYZYGY_SCHEME=light|dark|system`, `SYZYGY_MATERIAL=solid|translucent`,
+`SYZYGY_BACKDROP=auto|compositor|none`; `SYZYGY_GLASS=0` is the old shortcut for Solid.
+Upgrading from v0.3: Glass → Dark + Translucent, Mocha → Dark + Solid, Latte → Light + Solid.
 
 Shortcuts: `Ctrl+F` search · `F5` refresh tab · `Alt+1…0` jump to tab ·
 `Ctrl+Tab` / `Ctrl+PgDn` next tab · `Ctrl+Q` quit.

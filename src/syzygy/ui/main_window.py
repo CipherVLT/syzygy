@@ -28,6 +28,7 @@ from syzygy.ui.tabs.repos_tab import ReposTab
 from syzygy.ui.tabs.search_tab import SearchTab
 from syzygy.ui.tabs.tweaks_tab import TweaksTab
 from syzygy.ui.tabs.updates_tab import UpdatesTab
+from syzygy.ui.widgets.appearance_dialog import AppearanceDialog
 from syzygy.ui.widgets.nav_pills import NavPills
 from syzygy.ui.widgets.page import SCOPE_FLATPAK, SCOPE_PACKAGES, BasePage
 
@@ -77,7 +78,7 @@ class MainWindow(QMainWindow):
         self.btn_theme = QPushButton()
         self.btn_theme.setObjectName("utilityPill")
         self.btn_theme.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_theme.clicked.connect(self.toggle_theme)
+        self.btn_theme.clicked.connect(self.open_appearance)
         top.addWidget(self.btn_theme)
         layout.addLayout(top)
 
@@ -259,18 +260,12 @@ class MainWindow(QMainWindow):
             QApplication.quit()
 
     def _update_theme_button(self) -> None:
-        name = theme.current_theme()
-        self.btn_theme.setText(f"◐  {theme.THEME_LABELS[name]}")
-        tip = f"Theme: {theme.THEME_LABELS[name]} – click for {theme.THEME_LABELS[theme.next_theme(name)]}"
-        if name == theme.THEME_GLASS and not theme.is_translucent():
-            tip += "\n(translucency is off: started with SYZYGY_GLASS=0)"
-        self.btn_theme.setToolTip(tip)
+        self.btn_theme.setText(f"◐  {theme.summary()}")
+        self.btn_theme.setToolTip("Appearance: colour scheme, material and backdrop")
 
     @Slot()
-    def toggle_theme(self) -> None:
-        app = QApplication.instance()
-        if not isinstance(app, QApplication):
-            return
-        name = theme.apply_theme(app, theme.next_theme(theme.current_theme()))
+    def open_appearance(self) -> None:
+        dialog = AppearanceDialog(self)
+        dialog.exec()
         self._update_theme_button()
-        self.status.showMessage(f"Theme: {theme.THEME_LABELS[name]}", 2500)
+        self.status.showMessage(f"Appearance: {theme.summary()}", 2500)

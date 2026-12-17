@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QApplication
 
+from syzygy import design
+from syzygy.design import Appearance
 from syzygy.ui import theme
 
 
 def apply_theme(app: QApplication, dark: bool = True) -> None:
-    theme.apply_theme(app, theme.THEME_GLASS if dark else theme.THEME_LATTE)
+    scheme = design.SCHEME_DARK if dark else design.SCHEME_LIGHT
+    theme.apply_appearance(app, Appearance(scheme, theme.current_appearance().material))

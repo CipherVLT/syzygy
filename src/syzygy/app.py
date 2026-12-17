@@ -63,13 +63,12 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("Syzygy")
-    app.setApplicationVersion("0.3.7")
+    app.setApplicationVersion("0.4.0")
     app.setOrganizationName("Syzygy")
     app.setDesktopFileName("syzygy")
 
-    # Translucency must be decided before the first window is created.
-    theme.set_translucent(theme.translucency_requested())
-    theme.apply_theme(app)  # last used theme, Glass by default
+    # The window material must be decided before the first window is created.
+    theme.init(app)
 
     window = MainWindow()
     window.show()

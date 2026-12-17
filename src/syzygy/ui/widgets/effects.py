@@ -24,7 +24,7 @@ class HoverGlow(QObject):
         if not isinstance(obj, QWidget):
             return False
         if event.type() == QEvent.Type.Enter:
-            color_name = theme.current_palette().glow
+            color_name = theme.current_tokens().get("glow", "")
             if color_name and obj.isEnabled():
                 color = QColor(color_name)
                 color.setAlpha(self._alpha)

@@ -1,166 +1,34 @@
-"""Syzygy theme engine: one tokenized QSS template rendered with Glass / Mocha / Latte palettes.
+"""Syzygy theme engine: renders ``design/tokens.toml`` into one QSS stylesheet.
 
-*Glass* is a translucent dark theme. Qt paints the window with semi-transparent colours; the
-frosted **blur** itself comes from the Wayland compositor (Hyprland, KWin, mangowc … with blur
-enabled for app-id ``syzygy``). Without compositor blur it renders as tinted glass.
+Appearance has three independent axes (see ``syzygy.design``): colour **scheme**
+(System/Light/Dark), **material** (Solid/Translucent) and **backdrop** (Auto/Compositor
+blur/None). "Glass" is just Translucent material, available with Light or Dark.
 
-Translucency needs ``WA_TranslucentBackground`` before the window is first shown, so it is
-decided once at startup (``SYZYGY_GLASS=0`` disables it). Switching to an opaque theme at
-runtime always works because the root frame then paints an opaque background.
+Qt can only make a window see-through when ``WA_TranslucentBackground`` is set before it is
+first shown, so the *window* material is decided once at startup. Translucent -> Solid works at
+runtime (the root frame just paints opaque); Solid -> Translucent is applied on next start.
+Dialogs, menus and tooltips are always opaque so two translucent layers never stack on a
+compositor that already blurs.
+
+Overrides for testing: ``SYZYGY_SCHEME``, ``SYZYGY_MATERIAL``, ``SYZYGY_BACKDROP`` and the
+legacy ``SYZYGY_GLASS=0`` (= solid).
 """
 
 from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass, replace
 from string import Template
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QObject, QSettings, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
+from syzygy import design
+from syzygy.core import desktop_blur
+from syzygy.design import Appearance, Effective
+
 logger = logging.getLogger(__name__)
-
-THEME_GLASS = "glass"
-THEME_MOCHA = "mocha"
-THEME_LATTE = "latte"
-THEME_ORDER = (THEME_GLASS, THEME_MOCHA, THEME_LATTE)
-THEME_LABELS = {THEME_GLASS: "Glass", THEME_MOCHA: "Mocha", THEME_LATTE: "Latte"}
-
-
-@dataclass(frozen=True)
-class Palette:
-    window_bg: str
-    root_border: str
-    root_radius: str
-    surface: str
-    surface_hover: str
-    border: str
-    border_strong: str
-    text: str
-    subtext: str
-    muted: str
-    accent: str
-    accent_hover: str
-    accent_text: str
-    accent_soft: str
-    accent_border: str
-    danger: str
-    danger_soft: str
-    success: str
-    warning: str
-    input_bg: str
-    table_bg: str
-    table_alt: str
-    selection: str
-    terminal_bg: str
-    terminal_text: str
-    popup_bg: str
-    pill_bg: str
-    pill_hover: str
-    sidebar_bg: str
-    row_alt: str
-    scroll_handle: str
-    tooltip_bg: str
-    glow: str  # hover glow colour (QGraphicsDropShadowEffect), "" disables
-    dark: bool = True
-
-
-GLASS = Palette(
-    window_bg="rgba(17, 17, 27, 0.80)",
-    root_border="rgba(255, 255, 255, 0.10)",
-    root_radius="14px",
-    surface="rgba(255, 255, 255, 0.045)",
-    surface_hover="rgba(255, 255, 255, 0.085)",
-    border="rgba(255, 255, 255, 0.08)",
-    border_strong="rgba(255, 255, 255, 0.18)",
-    text="#e4e8f7",
-    subtext="#a6adc8",
-    muted="#7f849c",
-    accent="#89b4fa",
-    accent_hover="#b4befe",
-    accent_text="#11111b",
-    accent_soft="rgba(137, 180, 250, 0.16)",
-    accent_border="rgba(137, 180, 250, 0.55)",
-    danger="#f38ba8",
-    danger_soft="rgba(243, 139, 168, 0.16)",
-    success="#a6e3a1",
-    warning="#f9e2af",
-    input_bg="rgba(0, 0, 0, 0.28)",
-    table_bg="rgba(0, 0, 0, 0.22)",
-    table_alt="rgba(255, 255, 255, 0.025)",
-    selection="rgba(137, 180, 250, 0.24)",
-    terminal_bg="rgba(8, 8, 14, 0.78)",
-    terminal_text="#cdd6f4",
-    popup_bg="#181825",
-    pill_bg="rgba(255, 255, 255, 0.05)",
-    pill_hover="rgba(255, 255, 255, 0.10)",
-    sidebar_bg="rgba(0, 0, 0, 0.20)",
-    row_alt="rgba(0, 0, 0, 0.28)",
-    scroll_handle="rgba(255, 255, 255, 0.16)",
-    tooltip_bg="#232336",
-    glow="#89b4fa",
-)
-
-MOCHA = replace(
-    GLASS,
-    window_bg="#1e1e2e",
-    root_border="#1e1e2e",
-    root_radius="0px",
-    surface="#26263a",
-    surface_hover="#313244",
-    border="#313244",
-    border_strong="#45475a",
-    input_bg="#181825",
-    table_bg="#181825",
-    table_alt="#1e1e2e",
-    terminal_bg="#11111b",
-    pill_bg="#26263a",
-    pill_hover="#313244",
-    sidebar_bg="#181825",
-    row_alt="#11111b",
-    scroll_handle="#45475a",
-)
-
-LATTE = Palette(
-    window_bg="#eff1f5",
-    root_border="#eff1f5",
-    root_radius="0px",
-    surface="#ffffff",
-    surface_hover="#e6e9ef",
-    border="#ccd0da",
-    border_strong="#acb0be",
-    text="#4c4f69",
-    subtext="#5c5f77",
-    muted="#8c8fa1",
-    accent="#1e66f5",
-    accent_hover="#7287fd",
-    accent_text="#ffffff",
-    accent_soft="rgba(30, 102, 245, 0.12)",
-    accent_border="rgba(30, 102, 245, 0.55)",
-    danger="#d20f39",
-    danger_soft="rgba(210, 15, 57, 0.10)",
-    success="#40a02b",
-    warning="#df8e1d",
-    input_bg="#ffffff",
-    table_bg="#ffffff",
-    table_alt="#f5f6f9",
-    selection="rgba(30, 102, 245, 0.18)",
-    terminal_bg="#1e1e2e",
-    terminal_text="#cdd6f4",
-    popup_bg="#eff1f5",
-    pill_bg="#ffffff",
-    pill_hover="#e6e9ef",
-    sidebar_bg="#e6e9ef",
-    row_alt="#e6e9ef",
-    scroll_handle="#bcc0cc",
-    tooltip_bg="#ffffff",
-    glow="#1e66f5",
-    dark=False,
-)
-
-PALETTES = {THEME_GLASS: GLASS, THEME_MOCHA: MOCHA, THEME_LATTE: LATTE}
 
 _QSS = Template("""
 * { outline: none; }
@@ -171,14 +39,19 @@ QWidget {
     font-size: 13px;
 }
 QMainWindow { background: transparent; }
-QDialog, QMessageBox, QFileDialog, QInputDialog { background-color: $popup_bg; }
-QDialog#taskDialog { background: transparent; }
+QDialog, QMessageBox, QFileDialog, QInputDialog { background-color: $dialog_bg; }
+QDialog#taskDialog { background-color: $dialog_bg; }
 
 /* ---------- window chrome ------------------------------------------------------------ */
-QFrame#glassRoot, QFrame#dialogRoot {
+QFrame#glassRoot {
     background-color: $window_bg;
     border: 1px solid $root_border;
     border-radius: $root_radius;
+}
+QFrame#dialogRoot {
+    background-color: $dialog_bg;
+    border: 1px solid $dialog_border;
+    border-radius: 0px;
 }
 QLabel#appTitle { color: $accent; font-size: 15px; font-weight: 700; letter-spacing: 0.5px; }
 QLabel#appSubtitle { color: $muted; font-size: 12px; }
@@ -435,67 +308,150 @@ QMenu::item { padding: 6px 18px; border-radius: 6px; }
 QMenu::item:selected { background-color: $selection; }
 """)
 
-
 # ---------------------------------------------------------------------- state
-_current = THEME_GLASS
-_translucent = False
+_appearance = Appearance()
+_effective = Effective(design.SCHEME_DARK, design.MATERIAL_SOLID, design.BACKDROP_NONE)
+_tokens: dict[str, str] = {}
+_window_translucent = False  # fixed at startup – see module docstring
+_hooked_app: QObject | None = None
 
 
-def render_qss(name: str) -> str:
-    palette = PALETTES[name]
-    return _QSS.substitute({k: v for k, v in palette.__dict__.items() if isinstance(v, str)})
+def render_qss(eff: Effective) -> str:
+    return _QSS.substitute(design.resolve(eff))
 
 
-def translucency_requested() -> bool:
-    """True unless SYZYGY_GLASS=0 – decided once, before the main window is created."""
-    return os.environ.get("SYZYGY_GLASS", "1").strip().lower() not in ("0", "false", "no", "off")
+def _env_override(name: str, allowed: tuple[str, ...]) -> str | None:
+    value = os.environ.get(name, "").strip().lower()
+    return value if value in allowed else None
 
 
-def set_translucent(enabled: bool) -> None:
-    global _translucent
-    _translucent = enabled
+def load_appearance() -> Appearance:
+    """Saved choice (QSettings) with environment overrides applied; migrates the old ``theme``."""
+    settings = QSettings("Syzygy", "Syzygy")
+    if settings.contains("appearance/scheme"):
+        a = Appearance(
+            str(settings.value("appearance/scheme")),
+            str(settings.value("appearance/material")),
+            str(settings.value("appearance/backdrop")),
+        )
+    else:
+        legacy = str(settings.value("theme", ""))  # v0.3: glass | mocha | latte
+        a = {
+            "glass": Appearance(design.SCHEME_DARK, design.MATERIAL_TRANSLUCENT),
+            "mocha": Appearance(design.SCHEME_DARK, design.MATERIAL_SOLID),
+            "latte": Appearance(design.SCHEME_LIGHT, design.MATERIAL_SOLID),
+        }.get(legacy, Appearance())
+    a = a.validated()
+    scheme = _env_override("SYZYGY_SCHEME", design.SCHEMES) or a.scheme
+    material = _env_override("SYZYGY_MATERIAL", design.MATERIALS) or a.material
+    backdrop = _env_override("SYZYGY_BACKDROP", design.BACKDROPS) or a.backdrop
+    if os.environ.get("SYZYGY_GLASS", "1").strip().lower() in ("0", "false", "no", "off"):
+        material = design.MATERIAL_SOLID
+    return Appearance(scheme, material, backdrop).validated()
+
+
+def save_appearance(a: Appearance) -> None:
+    settings = QSettings("Syzygy", "Syzygy")
+    settings.setValue("appearance/scheme", a.scheme)
+    settings.setValue("appearance/material", a.material)
+    settings.setValue("appearance/backdrop", a.backdrop)
+    settings.remove("theme")
+
+
+def system_is_dark(app: QApplication | None = None) -> bool | None:
+    """OS colour scheme via Qt (xdg-desktop-portal); ``None`` when the platform doesn't say."""
+    app = app or QApplication.instance()  # type: ignore[assignment]
+    hints = getattr(app, "styleHints", lambda: None)()
+    scheme = getattr(hints, "colorScheme", lambda: None)()
+    if scheme == Qt.ColorScheme.Dark:
+        return True
+    if scheme == Qt.ColorScheme.Light:
+        return False
+    return None
+
+
+def _compute(app: QApplication, a: Appearance) -> Effective:
+    return design.effective(
+        a,
+        system_dark=system_is_dark(app),
+        compositor_blur=desktop_blur.detect_blur_cached().blur,
+        window_can_be_translucent=_window_translucent,
+    )
+
+
+def init(app: QApplication) -> Effective:
+    """Call once, before the first window exists: fixes window material and applies the theme."""
+    global _window_translucent, _hooked_app
+    a = load_appearance()
+    _window_translucent = a.material == design.MATERIAL_TRANSLUCENT
+    hints = app.styleHints()
+    if hasattr(hints, "colorSchemeChanged") and _hooked_app is not app:
+        hints.colorSchemeChanged.connect(lambda *_: _on_system_scheme_changed(app))
+        _hooked_app = app
+    return apply_appearance(app, a, save=False)
+
+
+def _on_system_scheme_changed(app: QApplication) -> None:
+    if _appearance.scheme == design.SCHEME_SYSTEM:
+        apply_appearance(app, _appearance, save=False)
+
+
+def apply_appearance(app: QApplication, a: Appearance, *, save: bool = True) -> Effective:
+    global _appearance, _effective, _tokens
+    _appearance = a.validated()
+    _effective = _compute(app, _appearance)
+    _tokens = design.resolve(_effective)
+    dark = _effective.dark
+    app.setStyle("Fusion")
+    # Base palette for anything QSS doesn't reach (native dialog bits, disabled text, ...).
+    qpal = QPalette()
+    qpal.setColor(QPalette.ColorRole.Window, QColor(_tokens["dialog_bg"]))
+    qpal.setColor(QPalette.ColorRole.Base, QColor(_tokens["popup_bg"]))
+    qpal.setColor(QPalette.ColorRole.Text, QColor(_tokens["text"]))
+    qpal.setColor(QPalette.ColorRole.WindowText, QColor(_tokens["text"]))
+    qpal.setColor(QPalette.ColorRole.ButtonText, QColor(_tokens["text"]))
+    qpal.setColor(QPalette.ColorRole.Highlight, QColor(_tokens["accent"]))
+    qpal.setColor(QPalette.ColorRole.HighlightedText, QColor(_tokens["accent_text"]))
+    app.setPalette(qpal)
+    app.setStyleSheet(render_qss(_effective))
+    if save:
+        save_appearance(_appearance)
+    logger.info(
+        "Appearance: %s/%s/%s -> %s %s (backdrop %s, window translucent: %s)",
+        _appearance.scheme, _appearance.material, _appearance.backdrop,
+        "dark" if dark else "light", _effective.material, _effective.backdrop,
+        _window_translucent,
+    )
+    return _effective
+
+
+# --------------------------------------------------------------------- queries
+def current_appearance() -> Appearance:
+    return _appearance
+
+
+def current_effective() -> Effective:
+    return _effective
+
+
+def current_tokens() -> dict[str, str]:
+    return _tokens
 
 
 def is_translucent() -> bool:
-    return _translucent
+    """True when the main window was created see-through (decided at startup)."""
+    return _window_translucent
 
 
-def current_theme() -> str:
-    return _current
+def restart_required() -> bool:
+    """The user asked for Translucent but the window was created opaque."""
+    return _appearance.material == design.MATERIAL_TRANSLUCENT and not _window_translucent
 
 
-def current_palette() -> Palette:
-    return PALETTES[_current]
-
-
-def saved_theme() -> str:
-    value = QSettings("Syzygy", "Syzygy").value("theme", THEME_GLASS)
-    return value if value in PALETTES else THEME_GLASS
-
-
-def next_theme(name: str) -> str:
-    return THEME_ORDER[(THEME_ORDER.index(name) + 1) % len(THEME_ORDER)]
-
-
-def apply_theme(app: QApplication, name: str | None = None, *, save: bool = True) -> str:
-    global _current
-    name = name if name in PALETTES else saved_theme()
-    _current = name
-    palette = PALETTES[name]
-    app.setStyle("Fusion")
-    # Base palette for anything QSS doesn't reach (native dialog bits, disabled text, …).
-    qpal = QPalette()
-    window = QColor("#11111b" if palette.dark else "#eff1f5")
-    qpal.setColor(QPalette.ColorRole.Window, window)
-    qpal.setColor(QPalette.ColorRole.Base, QColor(palette.popup_bg))
-    qpal.setColor(QPalette.ColorRole.Text, QColor(palette.text))
-    qpal.setColor(QPalette.ColorRole.WindowText, QColor(palette.text))
-    qpal.setColor(QPalette.ColorRole.ButtonText, QColor(palette.text))
-    qpal.setColor(QPalette.ColorRole.Highlight, QColor(palette.accent))
-    qpal.setColor(QPalette.ColorRole.HighlightedText, QColor(palette.accent_text))
-    app.setPalette(qpal)
-    app.setStyleSheet(render_qss(name))
-    if save:
-        QSettings("Syzygy", "Syzygy").setValue("theme", name)
-    logger.info("Theme: %s (translucent window: %s)", name, _translucent)
-    return name
+def summary() -> str:
+    """Short label for the toolbar pill, e.g. ``Dark · Translucent``."""
+    eff = _effective
+    scheme = design.LABELS[design.SCHEME_DARK if eff.dark else design.SCHEME_LIGHT]
+    if _appearance.scheme == design.SCHEME_SYSTEM:
+        scheme = f"System ({scheme})"
+    return f"{scheme} · {design.LABELS[eff.material]}"

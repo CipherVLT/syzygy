@@ -1,0 +1,11 @@
+[package]
+name = "ui-gpui"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[dependencies]
+syzygy-spike-common = { path = "../common" }
+# To compare forks, swap these two for `gpui-ce`/`gpui-box` (see README); the code is the same.
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["wayland", "x11"] }

@@ -163,3 +163,17 @@ def test_text_stays_legible_over_the_worst_desktop(scheme, backdrop):
         bg = tuple(alpha * b + (1 - alpha) * d for b, d in zip(base, desktop, strict=True))
         assert _contrast(_rgb(tokens["text"]), bg) >= 4.5, (scheme, backdrop, desktop)
         assert _contrast(_rgb(tokens["subtext"]), bg) >= 3.0, (scheme, backdrop, desktop)
+
+
+def test_rust_golden_file_is_current():
+    """spike/common's Rust resolver is tested against this file: regenerate with
+    ``python spike/gen_golden.py`` after editing tokens.toml."""
+    import importlib.util
+    import json
+
+    root = Path(__file__).parents[1]
+    spec = importlib.util.spec_from_file_location("gen_golden", root / "spike/gen_golden.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    golden = json.loads((root / "tests/golden/tokens_resolved.json").read_text())
+    assert golden == module.build()

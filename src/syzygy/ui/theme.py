@@ -326,25 +326,19 @@ def _env_override(name: str, allowed: tuple[str, ...]) -> str | None:
 
 
 def load_appearance() -> Appearance:
-    """Saved choice (QSettings) with environment overrides applied; migrates the old ``theme``."""
+    """Saved colour scheme (QSettings). Glass is simply on: material/backdrop are not user
+    settings any more, only the ``SYZYGY_MATERIAL`` / ``SYZYGY_BACKDROP`` overrides apply
+    (and the legacy ``SYZYGY_GLASS=0``)."""
     settings = QSettings("Syzygy", "Syzygy")
-    if settings.contains("appearance/scheme"):
-        a = Appearance(
-            str(settings.value("appearance/scheme")),
-            str(settings.value("appearance/material")),
-            str(settings.value("appearance/backdrop")),
-        )
-    else:
+    scheme = str(settings.value("appearance/scheme", ""))
+    if scheme not in design.SCHEMES:
         legacy = str(settings.value("theme", ""))  # v0.3: glass | mocha | latte
-        a = {
-            "glass": Appearance(design.SCHEME_DARK, design.MATERIAL_TRANSLUCENT),
-            "mocha": Appearance(design.SCHEME_DARK, design.MATERIAL_SOLID),
-            "latte": Appearance(design.SCHEME_LIGHT, design.MATERIAL_SOLID),
-        }.get(legacy, Appearance())
-    a = a.validated()
-    scheme = _env_override("SYZYGY_SCHEME", design.SCHEMES) or a.scheme
-    material = _env_override("SYZYGY_MATERIAL", design.MATERIALS) or a.material
-    backdrop = _env_override("SYZYGY_BACKDROP", design.BACKDROPS) or a.backdrop
+        scheme = design.SCHEME_LIGHT if legacy == "latte" else (
+            design.SCHEME_DARK if legacy in ("glass", "mocha") else design.SCHEME_SYSTEM
+        )
+    scheme = _env_override("SYZYGY_SCHEME", design.SCHEMES) or scheme
+    material = _env_override("SYZYGY_MATERIAL", design.MATERIALS) or design.MATERIAL_TRANSLUCENT
+    backdrop = _env_override("SYZYGY_BACKDROP", design.BACKDROPS) or design.BACKDROP_AUTO
     if os.environ.get("SYZYGY_GLASS", "1").strip().lower() in ("0", "false", "no", "off"):
         material = design.MATERIAL_SOLID
     return Appearance(scheme, material, backdrop).validated()
@@ -353,9 +347,8 @@ def load_appearance() -> Appearance:
 def save_appearance(a: Appearance) -> None:
     settings = QSettings("Syzygy", "Syzygy")
     settings.setValue("appearance/scheme", a.scheme)
-    settings.setValue("appearance/material", a.material)
-    settings.setValue("appearance/backdrop", a.backdrop)
-    settings.remove("theme")
+    for stale in ("appearance/material", "appearance/backdrop", "theme"):
+        settings.remove(stale)
 
 
 def system_is_dark(app: QApplication | None = None) -> bool | None:
@@ -449,9 +442,6 @@ def restart_required() -> bool:
 
 
 def summary() -> str:
-    """Short label for the toolbar pill, e.g. ``Dark · Translucent``."""
-    eff = _effective
-    scheme = design.LABELS[design.SCHEME_DARK if eff.dark else design.SCHEME_LIGHT]
-    if _appearance.scheme == design.SCHEME_SYSTEM:
-        scheme = f"System ({scheme})"
-    return f"{scheme} · {design.LABELS[eff.material]}"
+    """Toolbar pill text: ``Dark`` / ``Light`` / ``System (Dark)``."""
+    name = design.LABELS[design.SCHEME_DARK if _effective.dark else design.SCHEME_LIGHT]
+    return f"System ({name})" if _appearance.scheme == design.SCHEME_SYSTEM else name

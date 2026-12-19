@@ -76,10 +76,6 @@ class AppearanceDialog(QDialog):
 
         self.scheme = self._section(layout, "Colour scheme", design.SCHEMES, a.scheme,
                                     "System follows your desktop's light/dark setting.")
-        self.material = self._section(layout, "Material", design.MATERIALS, a.material,
-                                      "Translucent is the glass effect; it works with Light and Dark.")
-        self.backdrop = self._section(layout, "Backdrop", design.BACKDROPS, a.backdrop,
-                                      "Who blurs what is behind the window. Only the compositor can.")
 
         self.info = QLabel()
         self.info.setObjectName("hintText")
@@ -104,8 +100,7 @@ class AppearanceDialog(QDialog):
         layout.addSpacing(6)
         layout.addLayout(buttons)
 
-        for seg in (self.scheme, self.material, self.backdrop):
-            seg.changed.connect(self._apply)
+        self.scheme.changed.connect(self._apply)
         self._refresh()
 
     @staticmethod
@@ -123,7 +118,8 @@ class AppearanceDialog(QDialog):
 
     # ------------------------------------------------------------------ behaviour
     def current_choice(self) -> Appearance:
-        return Appearance(self.scheme.value, self.material.value, self.backdrop.value)
+        a = theme.current_appearance()
+        return Appearance(self.scheme.value, a.material, a.backdrop)
 
     def _apply(self, *_: object) -> None:
         app = QApplication.instance()
@@ -133,28 +129,16 @@ class AppearanceDialog(QDialog):
 
     def _refresh(self) -> None:
         eff = theme.current_effective()
-        solid = self.material.value == design.MATERIAL_SOLID
-        self.backdrop.setEnabled(not solid)
         report = desktop_blur.detect_blur_cached()
-        if solid:
-            how = "Solid: nothing is blended with the desktop."
-        elif self.backdrop.value == design.BACKDROP_AUTO:
-            resolved = "compositor blur" if eff.backdrop == design.BACKDROP_COMPOSITOR else "no blur (tint)"
-            how = f"Auto → {resolved}. Detected: {report.detail}."
+        if not eff.translucent:
+            glass = "Glass is off (SYZYGY_GLASS/SYZYGY_MATERIAL override)."
         elif eff.backdrop == design.BACKDROP_COMPOSITOR:
-            how = "Assuming your compositor blurs this window. Make sure it does, or it just looks faint."
+            glass = f"Glass: your compositor does the blurring. {report.detail}."
         else:
-            how = "No blur assumed: the window is a nearly opaque tint."
-        self.info.setText(f"Now showing: {theme.summary()}.  {how}")
-        if theme.restart_required():
-            self.note.setText("Restart Syzygy to make the window translucent "
-                              "(Qt fixes this when the window is created).")
-        elif solid and theme.is_translucent():
-            self.note.setText("Restart Syzygy so the compositor stops treating the window as "
-                              "see-through (it may still blur it until then).")
-        else:
-            self.note.setText("")
-        self.note.setVisible(bool(self.note.text()))
+            glass = f"Glass: tinted, no blur ({report.detail}). Enable blur in your compositor for the frosted look."
+        self.info.setText(f"Now showing: {theme.summary()}.  {glass}")
+        self.note.setText("")
+        self.note.setVisible(False)
 
     @Slot()
     def _redetect(self) -> None:

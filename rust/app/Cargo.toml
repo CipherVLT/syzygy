@@ -1,0 +1,14 @@
+[package]
+name = "syzygy-app"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "syzygy-next"
+path = "src/main.rs"
+
+[dependencies]
+syzygy-core = { path = "../core", features = ["dnf5daemon"] }
+iced = { version = "0.14", features = ["tokio", "svg"] }
+tokio = { version = "1", features = ["process", "io-util", "rt"] }

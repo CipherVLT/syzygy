@@ -63,7 +63,7 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("Syzygy")
-    app.setApplicationVersion("0.4.0")
+    app.setApplicationVersion("0.4.1")
     app.setOrganizationName("Syzygy")
     app.setDesktopFileName("syzygy")
 

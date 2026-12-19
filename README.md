@@ -69,7 +69,7 @@ If Qt reports it cannot load the `xcb` platform plugin on X11, install
 
 ## Appearance
 
-Click the **◐** pill (top right). Three independent choices, applied live and remembered:
+Click the **◐** pill (top right) to pick System, Light or Dark. The glass effect is always on; the table below is how it works underneath:
 
 | Axis | Options | Meaning |
 |------|---------|---------|

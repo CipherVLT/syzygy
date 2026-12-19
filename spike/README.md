@@ -17,7 +17,7 @@ Light/Dark, Solid/Translucent and the compositor/none backdrop behave identicall
 ## Run
 
 ```bash
-sudo dnf install rustup gcc pkgconf-pkg-config libxkbcommon-devel wayland-devel \
+sudo dnf install rustup gcc pkgconf-pkg-config libxkbcommon-devel libxkbcommon-x11-devel wayland-devel \
   libX11-devel libxcb-devel fontconfig-devel freetype-devel openssl-devel \
   vulkan-loader mesa-vulkan-drivers dnf5daemon-server
 rustup default stable && rustup update stable      # GPUI 0.3 needs a very recent Rust (see below)

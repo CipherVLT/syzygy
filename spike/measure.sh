@@ -40,6 +40,17 @@ have() { command -v "$1" >/dev/null 2>&1; }
 } | tee "$OUT/env.txt"
 
 # ------------------------------------------------------------------------ helpers
+preflight_gpui() {
+  local missing=()
+  for lib in xkbcommon xkbcommon-x11 wayland-client xcb freetype2 fontconfig; do
+    pkg-config --exists "$lib" 2>/dev/null || missing+=("$lib")
+  done
+  if ((${#missing[@]})); then
+    warn "GPUI needs development files for: ${missing[*]}"
+    warn "try: sudo dnf install libxkbcommon-devel libxkbcommon-x11-devel wayland-devel libxcb-devel freetype-devel fontconfig-devel"
+    return 1
+  fi
+}
 build() {  # build <crate>; returns 0 if the binary exists afterwards
   say "building $1 (release)…"
   if cargo build --release -p "$1" 2>"$OUT/build-$1.log"; then return 0; fi
@@ -111,6 +122,7 @@ if [[ "$MODE" == all || "$MODE" == ui ]]; then
   for crate in ui-iced ui-gpui; do
     [[ "$crate" == ui-iced && -n "${SKIP_ICED:-}" ]] && continue
     [[ "$crate" == ui-gpui && -n "${SKIP_GPUI:-}" ]] && continue
+    [[ "$crate" == ui-gpui ]] && ! preflight_gpui && continue
     build "$crate" || continue
     idle_rss "$crate" "target/release/$crate" --scheme dark --material translucent --backdrop compositor
     for cfg in "${CFGS[@]}"; do

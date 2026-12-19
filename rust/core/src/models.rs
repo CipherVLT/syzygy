@@ -1,11 +1,11 @@
 //! Package model shared by Search, Installed and Updates (port of `syzygy.core.models`).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Source { Dnf, Copr, Flatpak }
+pub enum Source { Dnf, Copr, Terra, Flatpak }
 
 impl Source {
     pub fn label(self) -> &'static str {
-        match self { Source::Dnf => "RPM", Source::Copr => "COPR", Source::Flatpak => "Flatpak" }
+        match self { Source::Dnf => "RPM", Source::Copr => "COPR", Source::Terra => "Terra", Source::Flatpak => "Flatpak" }
     }
 }
 

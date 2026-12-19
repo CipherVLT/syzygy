@@ -19,7 +19,21 @@ pub fn human_size(bytes: u64) -> String {
 }
 
 pub fn list_rpms() -> Vec<Package> {
-    parse_rpm_inventory(&run(&["rpm", "-qa", "--qf", QF], Duration::from_secs(60)).stdout)
+    let terra = std::thread::spawn(terra_installed_names);
+    let mut pkgs = parse_rpm_inventory(&run(&["rpm", "-qa", "--qf", QF], Duration::from_secs(60)).stdout);
+    let terra = terra.join().unwrap_or_default();
+    for p in pkgs.iter_mut().filter(|p| terra.contains(&p.name)) { p.source = Source::Terra; }
+    pkgs
+}
+
+/// Installed packages that came from a Terra repo (`rpm -qa` doesn't record the repo).
+pub fn terra_installed_names() -> HashSet<String> {
+    let o = run(&[dnf_bin(), "repoquery", "--installed", "--qf", "%{name}\t%{from_repo}\n"], Duration::from_secs(30));
+    parse_from_repo(&o.stdout)
+}
+
+pub fn parse_from_repo(output: &str) -> HashSet<String> {
+    output.lines().filter_map(|l| l.split_once('\t')).filter(|(_, r)| crate::terra::is_terra_repo(r)).map(|(n, _)| n.trim().to_string()).collect()
 }
 
 pub fn parse_rpm_inventory(output: &str) -> Vec<Package> {
@@ -135,6 +149,13 @@ mod tests {
         assert_eq!(p[1].source, Source::Copr);
         assert_eq!(size_bytes(&p[1]), 5 * 1024 * 1024);
         assert_eq!(human_size(12), "12 B");
+    }
+
+    #[test]
+    fn terra_origin_parsing() {
+        let s = parse_from_repo("mangowm\tterra\nhtop\tfedora\nfoo\t@terra-extras\nbar\t@System\n");
+        assert_eq!(s.len(), 2);
+        assert!(s.contains("mangowm") && s.contains("foo"));
     }
 
     #[test]

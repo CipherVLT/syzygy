@@ -44,6 +44,12 @@ pub fn invalidate_caches() {
 }
 
 // ------------------------------------------------------------------------- parsing
+pub fn source_for_repo(repo: &str) -> Source {
+    if crate::terra::is_terra_repo(repo) { Source::Terra }
+    else if repo.to_lowercase().contains("copr") { Source::Copr }
+    else { Source::Dnf }
+}
+
 pub fn parse_qf(output: &str, installed: &HashSet<String>) -> Vec<Package> {
     output
         .lines()
@@ -54,7 +60,7 @@ pub fn parse_qf(output: &str, installed: &HashSet<String>) -> Vec<Package> {
             let name = p[0].trim();
             if name.is_empty() { return None; }
             let repo = p[3].trim();
-            let mut pkg = Package::new(name, p[1].trim(), if repo.to_lowercase().contains("copr") { Source::Copr } else { Source::Dnf });
+            let mut pkg = Package::new(name, p[1].trim(), source_for_repo(repo));
             pkg.summary = p[4].trim().into();
             pkg.repo = repo.into();
             pkg.arch = p[2].trim().into();
@@ -198,9 +204,11 @@ mod tests {
         let out = "Last metadata expiration check\n\
                    htop\t3.3.0-1.fc45\tx86_64\tfedora\tInteractive process viewer\n\
                    btop\t1.4-1.fc45\tx86_64\tcopr:copr.fedorainfracloud.org:x:y\tResource monitor\n\
+                   terra-mangowm\t0.8-1.fc45\tx86_64\tterra\tWM\n\
                    broken line\n";
         let p = parse_qf(out, &set(&["htop"]));
-        assert_eq!(p.len(), 2);
+        assert_eq!(p.len(), 3);
+        assert_eq!(p[2].source, Source::Terra);
         assert!(p[0].installed && p[0].source == Source::Dnf);
         assert!(!p[1].installed && p[1].source == Source::Copr);
         assert_eq!(p[0].summary, "Interactive process viewer");

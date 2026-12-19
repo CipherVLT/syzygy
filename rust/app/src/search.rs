@@ -6,6 +6,7 @@ use iced::widget::{column, row, scrollable, text};
 use iced::{Element, Length, Task};
 use syzygy_core::models::Package;
 use syzygy_core::search::{search_flatpak, search_rpm};
+use syzygy_core::terra::TerraStatus;
 
 use crate::{Msg, SourceFilter, State};
 
@@ -28,6 +29,27 @@ pub struct SearchState {
 impl Default for SearchState {
     fn default() -> Self {
         Self { query: String::new(), source: SourceFilter::All, status: StatusFilter::Any, request: 0, pending: 0, results: vec![], searched: String::new() }
+    }
+}
+
+impl SearchState {
+    pub fn demo_seed(&mut self) {
+        use syzygy_core::models::Source;
+        self.query = "lutris".into();
+        self.searched = "lutris".into();
+        let mk = |n: &str, v: &str, src: Source, repo: &str, inst: bool, sum: &str| {
+            let mut p = Package::new(n, v, src);
+            p.repo = repo.into(); p.installed = inst; p.summary = sum.into(); p.arch = "x86_64".into();
+            if src == Source::Flatpak { p.app_id = Some(format!("org.example.{n}")); p.branch = Some("stable".into()); }
+            p
+        };
+        self.results = vec![
+            mk("lutris", "0.5.22-5.fc45", Source::Dnf, "fedora", true, "Install and play any video game easily"),
+            mk("Lutris", "0.5.23", Source::Flatpak, "flathub", false, "Open Gaming Platform"),
+            mk("lutris-gtk", "0.5.23-1.fc45", Source::Terra, "terra", false, "Lutris from Terra"),
+            mk("ProtonPlus", "0.6.10", Source::Flatpak, "flathub", true, "Manage Proton and Wine builds"),
+            mk("lutris-extras", "1.0-1.fc45", Source::Copr, "copr:fedorainfracloud.org:x:y", false, "COPR addon"),
+        ];
     }
 }
 
@@ -88,11 +110,25 @@ impl State {
         Task::batch(tasks)
     }
 
+    /// Slim prompt shown while Terra isn't enabled.
+    fn terra_banner(&self) -> Option<Element<'_, Msg>> {
+        let st = self.terra?;
+        let label = match st { TerraStatus::Enabled => return None, TerraStatus::Disabled => "Enable Terra", TerraStatus::Missing => "Add Terra" };
+        let why = "Terra is a third-party repository with 1,000+ packages Fedora doesn't ship. Only the base repo is added.";
+        let line = row![
+            text("Terra repository is off").size(13).color(self.col("text")),
+            text(why).size(12).color(self.col("muted")),
+            crate::spacer(),
+            self.primary(label, (!self.running()).then_some(Msg::TerraEnable)),
+        ].spacing(12).align_y(iced::Alignment::Center);
+        Some(self.card(line).into())
+    }
+
     pub fn search_page(&self) -> Element<'_, Msg> {
         let s = &self.search;
         let controls = row![
             self.input("Search packages and apps…  (Enter to search now)", &s.query, Msg::SearchInput).on_submit(Msg::SearchNow).width(Length::Fill),
-            self.segmented(&[(SourceFilter::All, "All"), (SourceFilter::Rpm, "RPM"), (SourceFilter::Flatpak, "Flatpak")], s.source, Msg::SearchSource),
+            self.segmented(&[(SourceFilter::All, "All"), (SourceFilter::Rpm, "RPM"), (SourceFilter::Terra, "Terra"), (SourceFilter::Flatpak, "Flatpak")], s.source, Msg::SearchSource),
             self.segmented(&[(StatusFilter::Any, "Any"), (StatusFilter::Installed, "Installed"), (StatusFilter::NotInstalled, "Not installed")], s.status, Msg::SearchStatus),
         ]
         .spacing(10)
@@ -118,9 +154,10 @@ impl State {
         for p in shown {
             list = list.push(self.package_row(p, None, true));
         }
-        column![controls, text(status).size(12).color(if s.pending > 0 { text_c } else { muted }), scrollable(list.padding([0, 8])).height(Length::Fill).width(Length::Fill)]
-            .spacing(10)
-            .height(Length::Fill)
+        let mut page = column![controls].spacing(10).height(Length::Fill);
+        if let Some(banner) = self.terra_banner() { page = page.push(banner); }
+        page.push(text(status).size(12).color(if s.pending > 0 { text_c } else { muted }))
+            .push(scrollable(list.padding([0, 8])).height(Length::Fill).width(Length::Fill))
             .into()
     }
 }

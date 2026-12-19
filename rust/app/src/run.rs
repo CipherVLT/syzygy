@@ -144,7 +144,7 @@ impl State {
             (None, None) => ((run.now.duration_since(run.started).as_secs_f32() * 0.6) % 1.0).max(0.04),
             (Some(Err(_)), None) => 0.0,
         };
-        let step = run.step.map(|(d, t)| format!("step {d} of {t}")).unwrap_or_default();
+        let step = run.step.map(|(d, t)| format!("step {d} of {t}  ·  {}%", d * 100 / t.max(1))).unwrap_or_default();
         let (track, term_bg, term_fg) = (self.col("border"), self.col("terminal_bg"), self.col("terminal_text"));
         let lines: Vec<Element<'_, Msg>> = run
             .lines
@@ -171,10 +171,10 @@ impl State {
         container(
             column![
                 head_row,
-                progress_bar(0.0..=1.0, value).girth(4).style(move |_| progress_bar::Style {
+                progress_bar(0.0..=1.0, value).girth(8).style(move |_| progress_bar::Style {
                     background: Background::Color(track),
                     bar: Background::Color(tint),
-                    border: border::rounded(2),
+                    border: border::rounded(4),
                 }),
                 container(scrollable(column(lines).spacing(1)).anchor_bottom().height(150))
                     .padding(8)

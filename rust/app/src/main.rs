@@ -21,6 +21,7 @@ use syzygy_core::cmd::Cmd;
 use syzygy_core::design::{parse_color, px, resolve, Effective};
 use syzygy_core::desktop_blur::{detect_blur, RealHost};
 use syzygy_core::models::Package;
+use syzygy_core::terra::{self, TerraStatus};
 use syzygy_core::updates::UpdateItem;
 
 fn main() -> iced::Result {
@@ -28,7 +29,7 @@ fn main() -> iced::Result {
         .title("Syzygy")
         .window(iced::window::Settings {
             size: iced::Size::new(1180.0, 760.0),
-            transparent: true, // glass is always on; see module docs
+            transparent: !demo(), // glass is always on; see module docs
             platform_specific: iced::window::settings::PlatformSpecific {
                 application_id: "syzygy".into(),
                 ..Default::default()
@@ -37,8 +38,18 @@ fn main() -> iced::Result {
         })
         .subscription(State::subscription)
         .theme(State::theme)
-        .style(|s: &State, _| iced::theme::Style { background_color: Color::TRANSPARENT, text_color: s.col("text") })
+        .style(|s: &State, _| iced::theme::Style {
+            // Dev screenshots have no compositor, so paint a stand-in wallpaper behind the glass.
+            background_color: if demo() { Color::from_rgb8(0x1c, 0x16, 0x38) } else { Color::TRANSPARENT },
+            text_color: s.col("text"),
+        })
         .run()
+}
+
+/// Developer-only (debug builds): `SYZYGY_DEMO=search|installed|updates[,run]` fills the UI with
+/// sample data so screenshots can be taken on a machine without dnf or a compositor.
+fn demo() -> bool {
+    cfg!(debug_assertions) && std::env::var("SYZYGY_DEMO").is_ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,13 +70,14 @@ const TABS: [(Tab, &str, Icon); 10] = [
 
 /// Which backends a list shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SourceFilter { All, Rpm, Flatpak }
+pub enum SourceFilter { All, Rpm, Terra, Flatpak }
 
 impl SourceFilter {
     pub fn allows(self, p: &Package) -> bool {
         match self {
             SourceFilter::All => true,
             SourceFilter::Rpm => p.source != syzygy_core::models::Source::Flatpak,
+            SourceFilter::Terra => p.source == syzygy_core::models::Source::Terra,
             SourceFilter::Flatpak => p.source == syzygy_core::models::Source::Flatpak,
         }
     }
@@ -82,6 +94,9 @@ pub enum Msg {
     /// Install / remove etc. from a package row (remove needs a second click to confirm).
     Act(Package, Action),
     CancelConfirm,
+    SelectRow(String),
+    TerraStatus(TerraStatus),
+    TerraEnable,
     // search
     SearchInput(String),
     SearchDebounce(u64),
@@ -115,6 +130,9 @@ pub struct State {
     pub run: Option<run::Run>,
     /// Package key awaiting a second click to confirm a removal.
     pub confirm: Option<String>,
+    /// Row last clicked (highlighted).
+    pub row: Option<String>,
+    pub terra: Option<TerraStatus>,
     pub search: search::SearchState,
     pub installed: installed::InstalledState,
     pub updates: updates::UpdatesState,
@@ -162,11 +180,18 @@ impl State {
             eff,
             run: None,
             confirm: None,
+            row: None,
+            terra: None,
             search: Default::default(),
             installed: Default::default(),
             updates: Default::default(),
         };
-        (s, Task::done(Msg::UpdatesRefresh))
+        let mut s = s;
+        if demo() {
+            s.seed_demo();
+            return (s, Task::none());
+        }
+        (s, Task::batch([Task::done(Msg::UpdatesRefresh), check_terra()]))
     }
 
     pub fn col(&self, key: &str) -> Color {
@@ -187,6 +212,26 @@ impl State {
             },
         )
     }
+
+    #[cfg(debug_assertions)]
+    fn seed_demo(&mut self) {
+        use syzygy_core::cmd::Cmd;
+        let spec = std::env::var("SYZYGY_DEMO").unwrap_or_default();
+        self.tab = match spec.split(',').next().unwrap_or("") { "installed" => Tab::Installed, "updates" => Tab::Updates, _ => Tab::Search };
+        self.terra = Some(TerraStatus::Missing);
+        self.search.demo_seed();
+        self.installed.demo_seed();
+        self.updates.demo_seed();
+        self.row = Some("rpm:lutris-0.5.22-5.fc45.x86_64".into());
+        if spec.contains("run") {
+            let (mut run, _t) = run::Run::start("Installing Lutris".into(), vec![Cmd::flatpak(&["install", "-y", "flathub", "net.lutris.Lutris"])]);
+            run.step = Some((7, 18));
+            for l in ["Looking for matches…", "Installing 7/18… ████████░░░░░░░ 41%  54.2 MB/s", "Installing runtime org.gnome.Platform//48"] { run.lines.push_back(l.into()); }
+            self.run = Some(run);
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    fn seed_demo(&mut self) {}
 
     pub fn running(&self) -> bool {
         self.run.as_ref().is_some_and(|r| r.outcome.is_none())
@@ -232,6 +277,13 @@ impl State {
                 }
             }
             Msg::CancelConfirm => self.confirm = None,
+            Msg::SelectRow(k) => self.row = Some(k),
+            Msg::TerraStatus(st) => self.terra = Some(st),
+            Msg::TerraEnable => {
+                if let Some(cmd) = self.terra.and_then(terra::cmd_for) {
+                    return self.start_run("Enabling the Terra repository".into(), vec![cmd]);
+                }
+            }
             Msg::Run(ev) => {
                 let (task, finished_ok) = match self.run.as_mut() {
                     Some(r) => r.handle(ev),
@@ -257,7 +309,7 @@ impl State {
 
     /// After a successful transaction every list that shows package state is stale.
     fn reload_after_change(&mut self) -> Task<Msg> {
-        let mut tasks = vec![Task::done(Msg::UpdatesRefresh)];
+        let mut tasks = vec![Task::done(Msg::UpdatesRefresh), check_terra()];
         if self.installed.loaded { tasks.push(self.load_installed()); }
         if !self.search.query.trim().is_empty() { tasks.push(Task::done(Msg::SearchNow)); }
         Task::batch(tasks)
@@ -288,11 +340,15 @@ impl State {
 
     fn subscription(&self) -> Subscription<Msg> {
         if self.running() {
-            time::every(Duration::from_millis(100)).map(Msg::Tick)
+            time::every(Duration::from_millis(33)).map(Msg::Tick)
         } else {
             Subscription::none()
         }
     }
+}
+
+fn check_terra() -> Task<Msg> {
+    Task::perform(async { tokio::task::spawn_blocking(terra::status).await.unwrap_or(TerraStatus::Missing) }, Msg::TerraStatus)
 }
 
 // --------------------------------------------------------------------------- view

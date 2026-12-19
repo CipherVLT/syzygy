@@ -164,6 +164,23 @@ impl State {
         })
     }
 
+    /// Dense row container with hover and selected states (selection = last clicked row).
+    pub fn row_card<'a>(&self, content: impl Into<Element<'a, Msg>>, key: String) -> Element<'a, Msg> {
+        let (surface, hover, bd, accent) = (self.col("surface"), self.col("surface_hover"), self.col("border"), self.col("accent"));
+        let selected = self.row.as_deref() == Some(key.as_str());
+        button(content.into())
+            .padding([8, 12])
+            .width(Length::Fill)
+            .on_press(Msg::SelectRow(key))
+            .style(move |_, st| button::Style {
+                background: Some(Background::Color(if selected || matches!(st, button::Status::Hovered | button::Status::Pressed) { hover } else { surface })),
+                text_color: iced::Color::WHITE,
+                border: Border { color: if selected { accent } else { bd }, width: if selected { 1.5 } else { 1.0 }, radius: 10.0.into() },
+                ..Default::default()
+            })
+            .into()
+    }
+
     pub fn badge<'a>(&self, label: &str, tint: iced::Color) -> Element<'a, Msg> {
         container(text(label.to_string()).size(10).color(tint)).padding([1, 7]).style(move |_| container::Style {
             border: Border { color: tint, width: 1.0, radius: border::radius(8) },
@@ -185,7 +202,7 @@ impl State {
     /// One dense line per package. `lock` disables removal and explains why.
     pub fn package_row<'a>(&self, p: &'a Package, lock: Option<String>, installable: bool) -> Element<'a, Msg> {
         let (name_c, sub_c, muted) = (self.col("text"), self.col("subtext"), self.col("muted"));
-        let src_tint = match p.source { Source::Flatpak => self.col("accent"), Source::Copr => self.col("warning"), Source::Dnf => self.col("muted") };
+        let src_tint = match p.source { Source::Flatpak => self.col("accent"), Source::Copr => self.col("warning"), Source::Terra => self.col("success"), Source::Dnf => self.col("muted") };
         let idle = !self.running();
         let key = p.key();
         let has_lock = lock.is_some();
@@ -213,12 +230,12 @@ impl State {
             text(&p.version).size(12).font(iced::Font::MONOSPACE).color(sub_c).width(Length::FillPortion(3)),
             container(self.badge(p.source.label(), src_tint)).width(70),
             text(p.size.clone().unwrap_or_else(|| p.repo.clone())).size(11).color(muted).width(Length::FillPortion(2)),
-            container(action).width(Length::Shrink),
+            container(action).width(176).align_x(iced::alignment::Horizontal::Right),
         ]
         .spacing(12)
         .align_y(iced::Alignment::Center);
 
         let body = lock.unwrap_or_else(|| p.summary.clone());
-        self.tip(self.card(line), &body)
+        self.tip(self.row_card(line, key), &body)
     }
 }

@@ -33,6 +33,22 @@ impl UpdatesState {
     }
 }
 
+impl UpdatesState {
+    pub fn demo_seed(&mut self) {
+        let mk = |n: &str, o: &str, v: &str, repo: &str, size: u64, kind: Kind| UpdateItem {
+            kind, name: n.into(), new_version: v.into(), repo: repo.into(), app_id: if kind == Kind::Flatpak { format!("org.x.{n}") } else { String::new() },
+            installation: "system".into(), old_version: Some(o.into()), size, summary: "Sample package".into(),
+        };
+        self.items = vec![
+            mk("kernel-core", "6.20.1-1.fc45", "6.20.2-1.fc45", "updates", 74_000_000, Kind::Rpm),
+            mk("mesa-dri-drivers", "26.0.1-1.fc45", "26.0.2-1.fc45", "terra-mesa", 12_500_000, Kind::Rpm),
+            mk("htop", "3.3.0-1.fc45", "3.4.0-1.fc45", "fedora", 210_000, Kind::Rpm),
+            mk("Firefox", "140.0", "141.0", "flathub", 98_000_000, Kind::Flatpak),
+        ];
+        self.load = Load::Ready;
+    }
+}
+
 impl State {
     pub fn update_updates(&mut self, msg: Msg) -> Task<Msg> {
         match msg {

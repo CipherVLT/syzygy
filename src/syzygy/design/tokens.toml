@@ -34,11 +34,11 @@ schema = 1
 
 [backdrop.compositor]
 dark = 0.80
-light = 0.90
+light = 0.94
 
 [backdrop.none]
 dark = 0.93
-light = 0.96
+light = 0.985
 
 # ═════════════════════════════════════════════════════════════════════════ Dark
 [scheme.dark]
@@ -95,23 +95,23 @@ dark = false
 window_bg      = { solid = "#eff1f5", glass = "#eff1f5", a = "window" }
 root_border    = { solid = "#eff1f5", glass = "#000000", a = 0.10 }
 root_radius    = { solid = "0px", glass = "14px" }
-surface        = { solid = "#ffffff", glass = "#ffffff", a = 0.55 }
-surface_hover  = { solid = "#e6e9ef", glass = "#ffffff", a = 0.80 }
-border         = { solid = "#ccd0da", glass = "#000000", a = 0.10 }
-border_strong  = { solid = "#acb0be", glass = "#000000", a = 0.22 }
-input_bg       = { solid = "#ffffff", glass = "#ffffff", a = 0.60 }
+surface        = { solid = "#ffffff", glass = "#ffffff", a = 0.80 }
+surface_hover  = { solid = "#e6e9ef", glass = "#dfe3ee", a = 0.85 }
+border         = { solid = "#ccd0da", glass = "#1b2040", a = 0.14 }
+border_strong  = { solid = "#acb0be", glass = "#1b2040", a = 0.30 }
+input_bg       = { solid = "#ffffff", glass = "#ffffff", a = 0.85 }
 table_bg       = { solid = "#ffffff", glass = "#ffffff", a = 0.50 }
 table_alt      = { solid = "#f5f6f9", glass = "#000000", a = 0.03 }
 terminal_bg    = { solid = "#1e1e2e", glass = "#1e1e2e", a = 0.90 }
-pill_bg        = { solid = "#ffffff", glass = "#ffffff", a = 0.55 }
+pill_bg        = { solid = "#ffffff", glass = "#ffffff", a = 0.80 }
 pill_hover     = { solid = "#e6e9ef", glass = "#ffffff", a = 0.85 }
-sidebar_bg     = { solid = "#e6e9ef", glass = "#000000", a = 0.05 }
+sidebar_bg     = { solid = "#e6e9ef", glass = "#1b2040", a = 0.06 }
 row_alt        = { solid = "#e6e9ef", glass = "#000000", a = 0.06 }
 scroll_handle  = { solid = "#bcc0cc", glass = "#000000", a = 0.22 }
 
-text           = "#4c4f69"
-subtext        = "#5c5f77"
-muted          = "#8c8fa1"
+text           = "#2b2d42"
+subtext        = "#464a63"
+muted          = "#656982"
 accent         = "#1e66f5"
 accent_hover   = "#7287fd"
 accent_text    = "#ffffff"

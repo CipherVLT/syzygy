@@ -15,4 +15,5 @@ pub mod installed;
 pub mod models;
 pub mod progress;
 pub mod search;
+pub mod terra;
 pub mod updates;

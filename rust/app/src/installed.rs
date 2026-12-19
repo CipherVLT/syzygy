@@ -60,6 +60,23 @@ fn load_inventory() -> Inventory {
     }
 }
 
+impl InstalledState {
+    pub fn demo_seed(&mut self) {
+        let rows = [("abattis-cantarell-vf-fonts", "0.301-18.fc45", Source::Dnf, "192.7 KiB"), ("accountsservice", "26.27.3-2.fc45", Source::Dnf, "418.6 KiB"),
+            ("adwaita-icon-theme", "51.0-1.fc45", Source::Dnf, "888.7 KiB"), ("kernel-core", "6.20.1-1.fc45", Source::Dnf, "74.1 MiB"),
+            ("mangowm", "0.8-1.fc45", Source::Terra, "3.2 MiB"), ("ProtonPlus", "0.6.10", Source::Flatpak, "52.3 MB")];
+        for (n, v, s, size) in rows {
+            let mut p = Package::new(n, v, s);
+            p.installed = true; p.arch = "x86_64".into(); p.size = Some(size.into());
+            if s == Source::Flatpak { p.app_id = Some("com.vysp3r.ProtonPlus".into()); }
+            self.inv.packages.push(p);
+        }
+        self.inv.protected = vec!["systemd".into()];
+        self.inv.running_kernel = "6.20.1-1.fc45.x86_64".into();
+        self.loaded = true;
+    }
+}
+
 impl State {
     pub fn load_installed(&mut self) -> Task<Msg> {
         self.installed.loading = true;
@@ -89,7 +106,7 @@ impl State {
         let visible = s.visible();
         let controls = row![
             self.input("Filter installed software…", &s.filter, Msg::InstalledFilter).width(Length::Fill),
-            self.segmented(&[(SourceFilter::All, "All"), (SourceFilter::Rpm, "RPM"), (SourceFilter::Flatpak, "Flatpak")], s.source, Msg::InstalledSource),
+            self.segmented(&[(SourceFilter::All, "All"), (SourceFilter::Rpm, "RPM"), (SourceFilter::Terra, "Terra"), (SourceFilter::Flatpak, "Flatpak")], s.source, Msg::InstalledSource),
             checkbox(s.user_only).label("User-installed only").size(15).text_size(12).on_toggle(Msg::InstalledUserOnly),
             self.chip(crate::icons::Icon::Refresh, "Reload", Msg::InstalledReload),
         ]

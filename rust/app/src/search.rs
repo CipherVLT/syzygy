@@ -92,7 +92,7 @@ impl State {
             return Task::none();
         }
         let mut tasks = vec![];
-        let (rpm, fp) = (self.search.source != SourceFilter::Flatpak, self.search.source != SourceFilter::Rpm);
+        let (rpm, fp) = (self.search.source != SourceFilter::Flatpak, matches!(self.search.source, SourceFilter::All | SourceFilter::Flatpak));
         self.search.pending = rpm as u8 + fp as u8;
         if rpm {
             let q = q.clone();
@@ -114,11 +114,10 @@ impl State {
     fn terra_banner(&self) -> Option<Element<'_, Msg>> {
         let st = self.terra?;
         let label = match st { TerraStatus::Enabled => return None, TerraStatus::Disabled => "Enable Terra", TerraStatus::Missing => "Add Terra" };
-        let why = "Terra is a third-party repository with 1,000+ packages Fedora doesn't ship. Only the base repo is added.";
+        let why = "1,000+ extra packages Fedora doesn't ship (base repo only)";
         let line = row![
             text("Terra repository is off").size(13).color(self.col("text")),
-            text(why).size(12).color(self.col("muted")),
-            crate::spacer(),
+            text(why).size(12).color(self.col("muted")).width(Length::Fill),
             self.primary(label, (!self.running()).then_some(Msg::TerraEnable)),
         ].spacing(12).align_y(iced::Alignment::Center);
         Some(self.card(line).into())
@@ -134,7 +133,7 @@ impl State {
         .spacing(10)
         .align_y(iced::Alignment::Center);
 
-        let shown: Vec<&Package> = s.results.iter().filter(|p| match s.status {
+        let shown: Vec<&Package> = s.results.iter().filter(|p| s.source.allows(p)).filter(|p| match s.status {
             StatusFilter::Any => true,
             StatusFilter::Installed => p.installed,
             StatusFilter::NotInstalled => !p.installed,

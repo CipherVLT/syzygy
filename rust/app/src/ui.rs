@@ -223,11 +223,11 @@ impl State {
             text("").into()
         };
 
-        let mut name = row![text(&p.name).size(13).color(name_c)].spacing(8).align_y(iced::Alignment::Center);
+        let mut name = row![text(&p.name).size(13).color(name_c).wrapping(iced::widget::text::Wrapping::None)].spacing(8).align_y(iced::Alignment::Center);
         if p.installed && installable { name = name.push(self.badge("installed", self.col("success"))); }
         let line = row![
-            container(name).width(Length::FillPortion(3)),
-            text(&p.version).size(12).font(iced::Font::MONOSPACE).color(sub_c).width(Length::FillPortion(3)),
+            container(name).width(Length::FillPortion(4)),
+            text(&p.version).size(12).font(iced::Font::MONOSPACE).color(sub_c).width(Length::FillPortion(3)).wrapping(iced::widget::text::Wrapping::None),
             container(self.badge(p.source.label(), src_tint)).width(70),
             text(p.size.clone().unwrap_or_else(|| p.repo.clone())).size(11).color(muted).width(Length::FillPortion(2)),
             container(action).width(176).align_x(iced::alignment::Horizontal::Right),

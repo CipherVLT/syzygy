@@ -1,0 +1,9 @@
+//! Syzygy core (Rust): everything the UI needs that is not drawing.
+//!
+//! Each module is a port of a pure-Python counterpart and is tested against the same cases:
+//! `design` ↔ `syzygy.design`, `desktop_blur` ↔ `syzygy.core.desktop_blur`,
+//! `progress` ↔ `syzygy.core.progress`.
+
+pub mod design;
+pub mod desktop_blur;
+pub mod progress;

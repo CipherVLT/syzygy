@@ -1,0 +1,12 @@
+[package]
+name = "syzygy-core"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Toolkit-neutral Syzygy logic: design tokens, compositor-blur detection, progress parsing."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+regex = "1"

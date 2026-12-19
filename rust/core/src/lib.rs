@@ -4,8 +4,15 @@
 //! `design` ↔ `syzygy.design`, `desktop_blur` ↔ `syzygy.core.desktop_blur`,
 //! `progress` ↔ `syzygy.core.progress`.
 
+pub mod cmd;
+pub mod glob;
 pub mod design;
 pub mod desktop_blur;
 #[cfg(feature = "dnf5daemon")]
 pub mod dnf5d;
+pub mod flatpak;
+pub mod installed;
+pub mod models;
 pub mod progress;
+pub mod search;
+pub mod updates;

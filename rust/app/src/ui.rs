@@ -1,0 +1,224 @@
+//! Shared widgets: header, sidebar, chips, segmented controls, inputs, package rows.
+
+use iced::widget::{button, column, container, row, text, text_input, tooltip};
+use iced::{border, Background, Border, Element, Length};
+use syzygy_core::models::{Package, Source};
+
+use crate::icons::{icon, Icon};
+use crate::{spacer, Action, Msg, State, TABS};
+
+impl State {
+    pub fn header(&self) -> Element<'_, Msg> {
+        let title = TABS.iter().find(|t| t.0 == self.tab).map_or("", |t| t.1);
+        let glyph = if self.eff.dark() { Icon::Moon } else { Icon::Sun };
+        row![
+            text("Syzygy").size(18).color(self.col("accent")),
+            text(title).size(13).color(self.col("muted")),
+            spacer(),
+            self.chip(glyph, if self.eff.dark() { "Dark" } else { "Light" }, Msg::ToggleScheme),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::Center)
+        .into()
+    }
+
+    pub fn chip<'a>(&self, glyph: Icon, label: &str, msg: Msg) -> Element<'a, Msg> {
+        let (bg, hover, fg, bd) = (self.col("pill_bg"), self.col("pill_hover"), self.col("subtext"), self.col("border"));
+        button(row![icon(glyph, 14.0, fg), text(label.to_string()).size(12)].spacing(6).align_y(iced::Alignment::Center))
+            .padding([5, 12])
+            .on_press(msg)
+            .style(move |_, st| button::Style {
+                background: Some(Background::Color(if matches!(st, button::Status::Hovered | button::Status::Pressed) { hover } else { bg })),
+                text_color: fg,
+                border: Border { color: bd, width: 1.0, radius: border::radius(14) },
+                ..Default::default()
+            })
+            .into()
+    }
+
+    pub fn sidebar(&self) -> Element<'_, Msg> {
+        let mut col = column![].spacing(4);
+        for (tab, label, glyph) in TABS {
+            let on = tab == self.tab;
+            let (accent, accent_text, hover, text_c) =
+                (self.col("accent"), self.col("accent_text"), self.col("pill_hover"), self.col("text"));
+            let fg = if on { accent_text } else { text_c };
+            col = col.push(
+                button(row![icon(glyph, 16.0, fg), text(label).size(13)].spacing(10).align_y(iced::Alignment::Center))
+                    .width(Length::Fill)
+                    .padding([7, 12])
+                    .on_press(Msg::Select(tab))
+                    .style(move |_, st| button::Style {
+                        background: if on {
+                            Some(Background::Color(accent))
+                        } else if matches!(st, button::Status::Hovered | button::Status::Pressed) {
+                            Some(Background::Color(hover))
+                        } else {
+                            None
+                        },
+                        text_color: fg,
+                        border: Border { radius: border::radius(10), ..Default::default() },
+                        ..Default::default()
+                    }),
+            );
+        }
+        let (bg, bd) = (self.col("sidebar_bg"), self.col("border"));
+        container(col)
+            .padding(8)
+            .width(184)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(bg)),
+                border: Border { color: bd, width: 1.0, radius: 14.0.into() },
+                ..Default::default()
+            })
+            .into()
+    }
+
+    pub fn primary<'a>(&self, label: &str, msg: Option<Msg>) -> Element<'a, Msg> {
+        self.solid(label, msg, self.col("accent"), self.col("accent_hover"))
+    }
+
+    pub fn danger_button<'a>(&self, label: &str, msg: Option<Msg>) -> Element<'a, Msg> {
+        let d = self.col("danger");
+        self.solid(label, msg, d, d)
+    }
+
+    fn solid<'a>(&self, label: &str, msg: Option<Msg>, base: iced::Color, hover_c: iced::Color) -> Element<'a, Msg> {
+        let (fg, dim) = (self.col("accent_text"), self.col("border_strong"));
+        button(text(label.to_string()).size(12))
+            .padding([6, 16])
+            .on_press_maybe(msg)
+            .style(move |_, st| {
+                let bg = match st {
+                    button::Status::Disabled => dim,
+                    button::Status::Hovered | button::Status::Pressed => hover_c,
+                    _ => base,
+                };
+                button::Style { background: Some(Background::Color(bg)), text_color: fg, border: Border { radius: border::radius(14), ..Default::default() }, ..Default::default() }
+            })
+            .into()
+    }
+
+    /// Small outlined button used in dense rows.
+    pub fn ghost<'a>(&self, label: &str, msg: Option<Msg>, tint: iced::Color) -> Element<'a, Msg> {
+        let (hover, dim) = (self.col("pill_hover"), self.col("muted"));
+        button(text(label.to_string()).size(12))
+            .padding([4, 12])
+            .on_press_maybe(msg)
+            .style(move |_, st| {
+                let off = matches!(st, button::Status::Disabled);
+                button::Style {
+                    background: matches!(st, button::Status::Hovered | button::Status::Pressed).then_some(Background::Color(hover)),
+                    text_color: if off { dim } else { tint },
+                    border: Border { color: if off { dim } else { tint }, width: 1.0, radius: border::radius(12) },
+                    ..Default::default()
+                }
+            })
+            .into()
+    }
+
+    /// Segmented control: one button per option, the selected one filled.
+    pub fn segmented<'a, T: Copy + PartialEq + 'a>(&self, options: &[(T, &str)], current: T, msg: impl Fn(T) -> Msg + 'a) -> Element<'a, Msg> {
+        let (accent, accent_text, hover, fg, bd) = (self.col("accent"), self.col("accent_text"), self.col("pill_hover"), self.col("subtext"), self.col("border"));
+        let mut r = row![].spacing(2);
+        for (value, label) in options {
+            let on = *value == current;
+            r = r.push(
+                button(text(label.to_string()).size(12))
+                    .padding([4, 12])
+                    .on_press(msg(*value))
+                    .style(move |_, st| button::Style {
+                        background: if on { Some(Background::Color(accent)) } else if matches!(st, button::Status::Hovered) { Some(Background::Color(hover)) } else { None },
+                        text_color: if on { accent_text } else { fg },
+                        border: Border { radius: border::radius(10), ..Default::default() },
+                        ..Default::default()
+                    }),
+            );
+        }
+        container(r).padding(2).style(move |_| container::Style {
+            border: Border { color: bd, width: 1.0, radius: border::radius(12) },
+            ..Default::default()
+        }).into()
+    }
+
+    pub fn input<'a>(&self, placeholder: &str, value: &str, on_input: impl Fn(String) -> Msg + 'a) -> text_input::TextInput<'a, Msg> {
+        let (bg, bd, v, ph, sel) = (self.col("input_bg"), self.col("border"), self.col("text"), self.col("muted"), self.col("selection"));
+        text_input(placeholder, value)
+            .on_input(on_input)
+            .padding([6, 12])
+            .size(13)
+            .style(move |_, _| text_input::Style {
+                background: Background::Color(bg),
+                border: Border { color: bd, width: 1.0, radius: border::radius(12) },
+                icon: ph, placeholder: ph, value: v, selection: sel,
+            })
+    }
+
+    pub fn card<'a>(&self, content: impl Into<Element<'a, Msg>>) -> container::Container<'a, Msg> {
+        let (surface, bd) = (self.col("surface"), self.col("border"));
+        container(content).padding([8, 12]).width(Length::Fill).style(move |_| container::Style {
+            background: Some(Background::Color(surface)),
+            border: Border { color: bd, width: 1.0, radius: 10.0.into() },
+            ..Default::default()
+        })
+    }
+
+    pub fn badge<'a>(&self, label: &str, tint: iced::Color) -> Element<'a, Msg> {
+        container(text(label.to_string()).size(10).color(tint)).padding([1, 7]).style(move |_| container::Style {
+            border: Border { color: tint, width: 1.0, radius: border::radius(8) },
+            ..Default::default()
+        }).into()
+    }
+
+    pub fn tip<'a>(&self, content: impl Into<Element<'a, Msg>>, body: &str) -> Element<'a, Msg> {
+        if body.is_empty() { return content.into(); }
+        let (bg, bd, fg) = (self.col("tooltip_bg"), self.col("border_strong"), self.col("text"));
+        let tip = container(text(body.to_string()).size(12).color(fg)).padding([6, 10]).max_width(420).style(move |_| container::Style {
+            background: Some(Background::Color(bg)),
+            border: Border { color: bd, width: 1.0, radius: 8.0.into() },
+            ..Default::default()
+        });
+        tooltip(content.into(), tip, tooltip::Position::Bottom).into()
+    }
+
+    /// One dense line per package. `lock` disables removal and explains why.
+    pub fn package_row<'a>(&self, p: &'a Package, lock: Option<String>, installable: bool) -> Element<'a, Msg> {
+        let (name_c, sub_c, muted) = (self.col("text"), self.col("subtext"), self.col("muted"));
+        let src_tint = match p.source { Source::Flatpak => self.col("accent"), Source::Copr => self.col("warning"), Source::Dnf => self.col("muted") };
+        let idle = !self.running();
+        let key = p.key();
+        let has_lock = lock.is_some();
+        let action: Element<'a, Msg> = if p.installed {
+            if has_lock {
+                self.ghost("Locked", None, muted)
+            } else if self.confirm.as_deref() == Some(key.as_str()) {
+                row![
+                    self.danger_button("Confirm remove", idle.then(|| Msg::Act(p.clone(), Action::Remove))),
+                    self.ghost("Cancel", Some(Msg::CancelConfirm), sub_c),
+                ].spacing(6).into()
+            } else {
+                self.ghost("Remove", idle.then(|| Msg::Act(p.clone(), Action::Remove)), self.col("danger"))
+            }
+        } else if installable {
+            self.primary("Install", idle.then(|| Msg::Act(p.clone(), Action::Install)))
+        } else {
+            text("").into()
+        };
+
+        let mut name = row![text(&p.name).size(13).color(name_c)].spacing(8).align_y(iced::Alignment::Center);
+        if p.installed && installable { name = name.push(self.badge("installed", self.col("success"))); }
+        let line = row![
+            container(name).width(Length::FillPortion(3)),
+            text(&p.version).size(12).font(iced::Font::MONOSPACE).color(sub_c).width(Length::FillPortion(3)),
+            container(self.badge(p.source.label(), src_tint)).width(70),
+            text(p.size.clone().unwrap_or_else(|| p.repo.clone())).size(11).color(muted).width(Length::FillPortion(2)),
+            container(action).width(Length::Shrink),
+        ]
+        .spacing(12)
+        .align_y(iced::Alignment::Center);
+
+        let body = lock.unwrap_or_else(|| p.summary.clone());
+        self.tip(self.card(line), &body)
+    }
+}

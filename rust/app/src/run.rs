@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 use iced::futures::{SinkExt, StreamExt};
-use iced::widget::{column, container, progress_bar, row, scrollable, text, Space};
+use iced::widget::{canvas, column, container, progress_bar, row, scrollable, text, Space};
 use iced::{border, Background, Border, Element, Length, Task};
 use syzygy_core::cmd::{explain_exit, Cmd};
 use syzygy_core::progress::{format_elapsed, Progress};
@@ -151,36 +151,70 @@ fn run_stream(cmd: Cmd) -> impl iced::futures::Stream<Item = RunEvent> {
     })
 }
 
-impl State {
-    /// Determinate bar when progress is known; otherwise a segment gliding back and forth
-    /// (ease-in-out, no jump at the ends).
-    fn bar<'a>(&self, fraction: Option<f32>, t: f32, tint: iced::Color, track: iced::Color) -> Element<'a, Msg> {
-        match fraction {
-            Some(f) => progress_bar(0.0..=1.0, f.clamp(0.0, 1.0))
-                .girth(8)
-                .style(move |_| progress_bar::Style { background: Background::Color(track), bar: Background::Color(tint), border: border::rounded(4) })
-                .into(),
-            None => {
-                const SEG: u16 = 28; // segment width in percent
-                let phase = (t / 1.6).fract(); // 1.6 s per sweep
-                let tri = if phase < 0.5 { phase * 2.0 } else { 2.0 - phase * 2.0 };
-                let eased = tri * tri * (3.0 - 2.0 * tri); // smoothstep
-                let left = (eased * (100 - SEG) as f32).round() as u16;
-                container(row![
-                    Space::new().width(Length::FillPortion(left.max(1))),
-                    container(Space::new()).width(Length::FillPortion(SEG)).height(8).style(move |_| container::Style {
-                        background: Some(Background::Color(tint)),
-                        border: border::rounded(4),
-                        ..Default::default()
-                    }),
-                    Space::new().width(Length::FillPortion((100 - SEG - left).max(1))),
-                ])
-                .width(Length::Fill)
-                .height(8)
-                .style(move |_| container::Style { background: Some(Background::Color(track)), border: border::rounded(4), ..Default::default() })
-                .into()
+/// "Moon eats the stars" progress: a row of dots (stars) and a chomping crescent moon that sweeps
+/// across and clears them. Known progress puts the moon at that fraction; unknown progress loops
+/// the sweep. Drawn fresh every frame (cheap: a few dozen circles).
+struct Eater { fraction: Option<f32>, t: f32, moon: iced::Color, stars: iced::Color }
+
+const EATER_HEIGHT: f32 = 26.0;
+
+impl canvas::Program<Msg> for Eater {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &iced::Renderer, _: &iced::Theme, bounds: iced::Rectangle, _: iced::mouse::Cursor) -> Vec<canvas::Geometry> {
+        use std::f32::consts::TAU;
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let (w, h) = (bounds.width, bounds.height);
+        let r = h * 0.40;
+        let (x0, x1) = (r + 2.0, (w - r - 2.0).max(r + 3.0));
+        let progress = self.fraction.unwrap_or_else(|| (self.t / 2.6).fract());
+        let mx = x0 + (x1 - x0) * progress.clamp(0.0, 1.0);
+        let cy = h / 2.0;
+
+        // Stars: evenly spaced; the ones the moon has passed are gone.
+        let gap = 15.0;
+        let n = (((w - 2.0 * x0) / gap).floor() as i32).max(1);
+        for k in 0..=n {
+            let x = x0 + k as f32 * (x1 - x0) / n as f32;
+            if x > mx + r * 0.6 {
+                let near = ((x - mx) / (r * 3.0)).clamp(0.0, 1.0); // stars about to be eaten twinkle bigger
+                frame.fill(&canvas::Path::circle(iced::Point::new(x, cy), 1.8 + (1.0 - near) * 0.9), self.stars);
             }
         }
+
+        // Crescent facing right; the bite (offset of the inner circle) opens and closes.
+        let chomp = 0.5 + 0.5 * (self.t * TAU * 3.0).sin();
+        let (big, small) = (r, r * 0.88);
+        let d = big * (0.45 + 0.65 * chomp);
+        let x = (d * d + big * big - small * small) / (2.0 * d);
+        let y = (big * big - x * x).max(0.0).sqrt();
+        let a = y.atan2(x);
+        let g = y.atan2(x - d);
+        let moon = canvas::Path::new(|b| {
+            let steps = 28;
+            let pt = |c: f32, rad: f32, ang: f32| iced::Point::new(mx + c + rad * ang.cos(), cy + rad * ang.sin());
+            b.move_to(pt(0.0, big, -a));
+            for s in 1..=steps { b.line_to(pt(0.0, big, -a - (s as f32 / steps as f32) * (TAU - 2.0 * a))); }
+            for s in 0..=steps { b.line_to(pt(d, small, g + (s as f32 / steps as f32) * (TAU - 2.0 * g))); }
+            b.close();
+        });
+        frame.fill(&moon, self.moon);
+        // A tiny eye on the crescent's upper horn.
+        frame.fill(&canvas::Path::circle(iced::Point::new(mx - big * 0.28, cy - big * 0.38), (r * 0.11).max(1.0)), iced::Color { a: 0.85, ..iced::Color::BLACK });
+        vec![frame.into_geometry()]
+    }
+}
+
+impl State {
+    /// Running: the moon-and-stars bar. Finished: a solid bar (green for success, red for failure).
+    fn bar<'a>(&self, fraction: Option<f32>, t: f32, tint: iced::Color, track: iced::Color, running: bool) -> Element<'a, Msg> {
+        if running {
+            return canvas(Eater { fraction, t, moon: tint, stars: self.col("muted") }).width(Length::Fill).height(EATER_HEIGHT).into();
+        }
+        progress_bar(0.0..=1.0, 1.0)
+            .girth(8)
+            .style(move |_| progress_bar::Style { background: Background::Color(track), bar: Background::Color(tint), border: border::rounded(4) })
+            .into()
     }
 
     /// Progress / downloads area: step counter or sweeping bar, elapsed time, live output.
@@ -189,7 +223,7 @@ impl State {
         let (head, tint, glyph) = match &run.outcome {
             None => (format!("{}  ·  {elapsed}", run.title), self.col("accent"), Icon::Terminal),
             Some(Ok(())) => (format!("Done  ·  {elapsed}"), self.col("success"), Icon::Check),
-            Some(Err(e)) => (format!("{e}  ·  {elapsed}"), self.col("danger"), Icon::Close),
+            Some(Err(e)) => (format!("{e}  ·  {elapsed}"), iced::Color::from_rgb8(0xE5, 0x48, 0x4D), Icon::Close), // a clear red, not the softer theme danger tint
         };
         let t = run.now.duration_since(run.started).as_secs_f32();
         let fraction = match &run.outcome {
@@ -214,7 +248,7 @@ impl State {
 
         let mut head_row = row![
             icon(glyph, 14.0, tint),
-            text(head).size(13).color(self.col("text")),
+            text(head).size(13).color(if run.outcome.is_none() { self.col("text") } else { tint }),
             Space::new().width(Length::Fill),
             text(step).size(12).color(self.col("muted")),
         ]
@@ -228,7 +262,7 @@ impl State {
         container(
             column![
                 head_row,
-                self.bar(fraction, t, tint, track),
+                self.bar(fraction, t, tint, track, run.outcome.is_none()),
                 container(scrollable(column(lines).spacing(1)).anchor_bottom().height(150))
                     .padding(8)
                     .width(Length::Fill)

@@ -309,6 +309,8 @@ impl State {
             if !spec.contains("indet") { run.progress.feed("Installing 7/18… 41%"); for _ in 0..300 { run.progress.tick(); } }
             run.now = run.started + std::time::Duration::from_millis(700);
             for l in ["Looking for matches…", "Installing 7/18… ████████░░░░░░░ 41%  54.2 MB/s", "Installing runtime org.gnome.Platform//48"] { run.lines.push_back(l.into()); }
+            if spec.contains("ok") { run.outcome = Some(Ok(())); }
+            if spec.contains("fail") { run.outcome = Some(Err("Installing Lutris failed (exit 1)".into())); }
             self.run = Some(run);
         }
     }

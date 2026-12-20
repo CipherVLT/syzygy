@@ -1,6 +1,6 @@
 //! Flatpak Manager: remotes, local bundle/ref installs and per-app permission overrides
-//! (port of `syzygy.core.fpm`). Everything runs unprivileged: system remotes and installs go
-//! through Flatpak's own polkit helper, and overrides default to the per-user scope like Flatseal.
+//! (port of `syzygy.core.fpm`). System-scope changes run through pkexec; per-user scope and
+//! overrides run as you.
 
 use crate::cmd::{run, Cmd};
 use std::path::Path;
@@ -81,31 +81,43 @@ pub fn get_overrides(app_id: &str) -> String {
 }
 
 // ----------------------------------------------------------------------------- commands
+// System-scope changes (system remotes, system-wide installs) run through pkexec: root, with a
+// polkit prompt, is the visible privilege boundary. Per-user scope never gets root – as root it
+// would act on root's own Flatpak installation instead of yours. Overrides are always `--user`.
+fn flatpak(args: &[&str], privileged: bool) -> Cmd {
+    let mut argv = vec!["flatpak".to_string()];
+    argv.extend(args.iter().map(|s| s.to_string()));
+    Cmd { argv, pkexec: privileged }
+}
+
+fn scope(user: bool) -> (&'static str, bool) { if user { ("--user", false) } else { ("--system", true) } }
+
 pub fn cmd_add_remote(name: &str, url: &str, user: bool) -> Cmd {
-    let mut a = vec!["remote-add", "--if-not-exists"];
-    if user { a.push("--user"); }
-    a.extend([name.trim(), url.trim()]);
-    Cmd::flatpak(&a)
+    let (flag, root) = scope(user);
+    flatpak(&["remote-add", "--if-not-exists", flag, name.trim(), url.trim()], root)
 }
-pub fn cmd_remove_remote(name: &str, installation: &str) -> Cmd { Cmd::flatpak(&["remote-delete", "--force", &format!("--{installation}"), name]) }
+pub fn cmd_remove_remote(name: &str, installation: &str) -> Cmd {
+    flatpak(&["remote-delete", "--force", &format!("--{installation}"), name], installation != "user")
+}
 pub fn cmd_toggle_remote(name: &str, enable: bool, installation: &str) -> Cmd {
-    Cmd::flatpak(&["remote-modify", &format!("--{installation}"), if enable { "--enable" } else { "--disable" }, name])
+    flatpak(&["remote-modify", &format!("--{installation}"), if enable { "--enable" } else { "--disable" }, name], installation != "user")
 }
+/// Installs system-wide (needs root), like `flatpak install` does by default.
 pub fn cmd_install_file(path: &str) -> Option<Cmd> {
     let path = path.trim();
     Some(match file_kind(path)? {
-        FileKind::Bundle => Cmd::flatpak(&["install", "-y", "--noninteractive", "--bundle", path]),
+        FileKind::Bundle => flatpak(&["install", "--system", "-y", "--noninteractive", "--bundle", path], true),
         FileKind::Repo => {
             let stem = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("remote");
             let name: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || "_.-".contains(c) { c } else { '-' }).collect();
-            Cmd::flatpak(&["remote-add", "--if-not-exists", if name.is_empty() { "remote" } else { &name }, path])
+            flatpak(&["remote-add", "--if-not-exists", "--system", if name.is_empty() { "remote" } else { &name }, path], true)
         }
-        FileKind::Ref => Cmd::flatpak(&["install", "-y", "--noninteractive", "--from", path]),
+        FileKind::Ref => flatpak(&["install", "--system", "-y", "--noninteractive", "--from", path], true),
     })
 }
-pub fn cmd_grant(app: &str, fs: &str) -> Cmd { Cmd::flatpak(&["override", "--user", &format!("--filesystem={}", fs.trim()), app]) }
-pub fn cmd_revoke(app: &str, fs: &str) -> Cmd { Cmd::flatpak(&["override", "--user", &format!("--nofilesystem={}", fs.trim()), app]) }
-pub fn cmd_reset(app: &str) -> Cmd { Cmd::flatpak(&["override", "--user", "--reset", app]) }
+pub fn cmd_grant(app: &str, fs: &str) -> Cmd { flatpak(&["override", "--user", &format!("--filesystem={}", fs.trim()), app], false) }
+pub fn cmd_revoke(app: &str, fs: &str) -> Cmd { flatpak(&["override", "--user", &format!("--nofilesystem={}", fs.trim()), app], false) }
+pub fn cmd_reset(app: &str) -> Cmd { flatpak(&["override", "--user", "--reset", app], false) }
 
 #[cfg(test)]
 mod tests {
@@ -141,11 +153,14 @@ mod tests {
     }
 
     #[test]
-    fn nothing_here_uses_pkexec_and_overrides_are_per_user() {
-        for c in [cmd_add_remote("n", "https://u", false), cmd_remove_remote("n", "system"), cmd_toggle_remote("n", true, "user"), cmd_grant("a.b.c", "home"), cmd_revoke("a.b.c", "home"), cmd_reset("a.b.c")] {
-            assert!(!c.pkexec, "{:?}", c.argv);
+    fn system_scope_uses_pkexec_and_user_scope_never_does() {
+        for c in [cmd_add_remote("n", "https://u", false), cmd_remove_remote("n", "system"), cmd_toggle_remote("n", true, "system"),
+            cmd_install_file("/a/b.flatpak").unwrap(), cmd_install_file("/a/b.flatpakref").unwrap(), cmd_install_file("/a/b.flatpakrepo").unwrap()] {
+            assert!(c.pkexec && c.argv.contains(&"--system".to_string()), "{:?}", c.argv);
         }
-        for c in [cmd_grant("a.b.c", "home"), cmd_revoke("a.b.c", "home"), cmd_reset("a.b.c")] { assert!(c.argv.contains(&"--user".to_string())); }
+        for c in [cmd_add_remote("n", "https://u", true), cmd_remove_remote("n", "user"), cmd_toggle_remote("n", false, "user"), cmd_grant("a.b.c", "home"), cmd_revoke("a.b.c", "home"), cmd_reset("a.b.c")] {
+            assert!(!c.pkexec && c.argv.contains(&"--user".to_string()), "{:?}", c.argv);
+        }
         assert!(cmd_remove_remote("flathub", "system").argv.contains(&"--system".to_string()));
     }
 }

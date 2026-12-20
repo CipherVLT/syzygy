@@ -12,3 +12,4 @@ path = "src/main.rs"
 syzygy-core = { path = "../core", features = ["dnf5daemon"] }
 iced = { version = "0.14", features = ["tokio", "svg"] }
 tokio = { version = "1", features = ["process", "io-util", "rt", "time"] }
+rfd = "0.17"

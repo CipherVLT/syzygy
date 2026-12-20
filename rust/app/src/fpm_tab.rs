@@ -1,5 +1,5 @@
 //! FPM tab (Flatpak Manager): remotes, install from a local .flatpakref/.flatpak/.flatpakrepo
-//! file, and per-app filesystem permission overrides. All of it runs unprivileged.
+//! file, and per-app filesystem permission overrides. System-scope changes use pkexec; per-user scope and overrides run as you.
 
 use iced::widget::{button, column, container, row, scrollable, text, Space};
 use iced::{border, Background, Border, Element, Length, Task};
@@ -24,6 +24,8 @@ pub enum FpmMsg {
     ToggleRemote(String),
     RemoveRemote(String),
     FileInput(String),
+    Browse,
+    Picked(Option<String>),
     InstallFile,
     PickApp(String),
     Overrides(String, String),
@@ -117,6 +119,22 @@ impl State {
             FpmMsg::UrlInput(t) => { self.fpm.url = t; self.confirm = None; }
             FpmMsg::ToggleUser => self.fpm.user = !self.fpm.user,
             FpmMsg::FileInput(t) => { self.fpm.file = t; self.confirm = None; }
+            FpmMsg::Browse => {
+                if self.running() { return Task::none(); }
+                let start = std::env::var("HOME").map(|h| format!("{h}/Downloads")).unwrap_or_default();
+                return Task::perform(async move {
+                    let mut d = rfd::AsyncFileDialog::new().set_title("Choose Flatpak file").add_filter("Flatpak files", &["flatpakref", "flatpak", "flatpakrepo"]);
+                    if std::path::Path::new(&start).is_dir() { d = d.set_directory(&start); }
+                    d.pick_file().await.map(|f| f.path().display().to_string())
+                }, |p| Msg::Fpm(FpmMsg::Picked(p)));
+            }
+            FpmMsg::Picked(p) => {
+                if let Some(p) = p {
+                    if file_kind(&p).is_none() { self.fpm.warn = "Unsupported file type – pick a .flatpakref, .flatpak or .flatpakrepo file.".into(); }
+                    self.fpm.file = p;
+                    self.confirm = None;
+                }
+            }
             FpmMsg::FsInput(t) => { self.fpm.fs = t; self.confirm = None; }
             FpmMsg::Overrides(app, text) => { if self.fpm.app.as_deref() == Some(app.as_str()) { self.fpm.overrides = text; } }
             FpmMsg::PickApp(id) => {
@@ -208,6 +226,7 @@ impl State {
                 self.ghost(if s.user { "Per-user ✓" } else { "Per-user" }, Some(Msg::Fpm(FpmMsg::ToggleUser)), if s.user { self.col("accent") } else { self.col("subtext") }),
                 self.primary("Add", idle.then_some(Msg::Fpm(FpmMsg::AddRemote))),
             ].spacing(8).align_y(iced::Alignment::Center),
+            text(if s.user { "Per-user remote: no password needed." } else { "System remote: asks for your password (pkexec). Tick Per-user to add it for your account only." }).size(11).color(self.col("muted")),
         ].spacing(8));
         let mut list = column![].spacing(4);
         for r in &s.remotes { list = list.push(self.remote_row(r)); }
@@ -227,11 +246,11 @@ impl State {
         let mut c = column![
             text("Install a local Flatpak file").size(14).color(self.col("text")),
             text("• .flatpakref – a reference to an app in a remote (installs from the network)\n• .flatpak – a self-contained single-file bundle\n• .flatpakrepo – adds the remote it describes").size(12).color(self.col("muted")),
-            row![self.input("Path to a .flatpakref, .flatpak or .flatpakrepo file (~ works)", &s.file, |t| Msg::Fpm(FpmMsg::FileInput(t))).width(Length::Fill).on_submit(Msg::Fpm(FpmMsg::InstallFile)), action].spacing(8).align_y(iced::Alignment::Center),
+            row![self.input("Choose a .flatpakref, .flatpak or .flatpakrepo file…", &s.file, |t| Msg::Fpm(FpmMsg::FileInput(t))).width(Length::Fill).on_submit(Msg::Fpm(FpmMsg::InstallFile)), self.ghost("Browse…", idle.then_some(Msg::Fpm(FpmMsg::Browse)), self.col("subtext")), action].spacing(8).align_y(iced::Alignment::Center),
         ].spacing(8);
         if let Some(k) = kind { c = c.push(text(k.label()).size(11).color(self.col("accent"))); }
         else if !s.file.trim().is_empty() { c = c.push(text("Unsupported file type – use a .flatpakref, .flatpak or .flatpakrepo file.").size(11).color(self.col("warning"))); }
-        if armed { c = c.push(text(format!("{}:\n{path}\nOnly install files from sources you trust.", kind.map(|k| k.label()).unwrap_or(""))).size(12).color(self.col("warning"))); }
+        if armed { c = c.push(text(format!("{} (system-wide, asks for your password):\n{path}\nOnly install files from sources you trust.", kind.map(|k| k.label()).unwrap_or(""))).size(12).color(self.col("warning"))); }
         column![self.card(c)].spacing(10).into()
     }
 

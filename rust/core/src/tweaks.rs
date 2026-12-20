@@ -23,12 +23,13 @@ pub const PCM_PACKAGES: [&str; 4] = ["gstreamer1-plugins-base", "gstreamer1-plug
 pub const CODEC_TOOLING: [&str; 5] = ["obs-build", "glibc-devel.i686", "libgcc.i686", "libstdc++.i686", "libstdc++-devel.i686"];
 pub const NVIDIA_HEADER_PACKAGES: [&str; 12] = ["kernel-devel", "kernel-headers", "gcc", "make", "dkms", "acpid", "libglvnd-glx", "libglvnd-opengl", "libglvnd-devel", "pkgconfig", "libxcb", "egl-wayland"];
 pub const NVIDIA_KEY_PACKAGES: [&str; 5] = ["kernel-devel", "kernel-headers", "gcc", "make", "dkms"];
-pub const HYPRLAND_PACKAGES: [&str; 10] = ["hyprland", "waybar", "wofi", "swaync", "grim", "slurp", "wl-clipboard", "xdg-desktop-portal-hyprland", "xdg-desktop-portal-gtk", "hyprpicker"];
 pub const PROTONUP_APP: &str = "net.davidotek.pupgui2";
+/// Why Zoolander can't be installed: no Fedora-compatible source exists that we could confirm.
+pub const ZOOLANDER_BLOCKER: &str = "Not available on Fedora yet: Zoolander is packaged only for PikaOS (Debian .deb via packages.pika-os.com). No COPR, Terra or Fedora repository for it was found, so Syzygy won't guess package names. This card unlocks when a Fedora repo ships it.";
 const X86_64_V3: [&str; 8] = ["avx", "avx2", "bmi1", "bmi2", "f16c", "fma", "movbe", "xsave"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Id { DnfSpeed, Codecs, Gaming, ProtonUp, CachyOs, NvidiaHeaders, Hyprland }
+pub enum Id { DnfSpeed, Codecs, Gaming, ProtonUp, CachyOs, NvidiaHeaders, Zoolander }
 
 pub struct Tweak {
     pub id: Id,
@@ -52,8 +53,8 @@ pub const TWEAKS: [Tweak; 7] = [
         description: "Performance-tuned kernel (BORE scheduler, x86-64-v3 build) from the bieszczaders/kernel-cachyos COPR. Your Fedora kernel stays installed." },
     Tweak { id: Id::NvidiaHeaders, title: "Nvidia Headers", button: "Install Headers", extra_confirm: "",
         description: "Installs kernel headers and build dependencies required for the official NVIDIA .run driver (production branch). Does not install the driver itself and enables no NVIDIA repositories." },
-    Tweak { id: Id::Hyprland, title: "Hyprland desktop stack", button: "Install", extra_confirm: "Adds the solopasha/hyprland COPR (a community repository).",
-        description: "Hyprland compositor with Waybar, Wofi, SwayNC, screenshot tools and portals (solopasha/hyprland COPR). Pick it at the login screen afterwards." },
+    Tweak { id: Id::Zoolander, title: "Zoolander desktop", button: "Install", extra_confirm: "",
+        description: "PikaOS's lightweight Wayland compositor (Zoolander) with the fuzzel launcher. First version: core packages and fuzzel only, no bar or extras." },
 ];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -182,13 +183,9 @@ fn probe(id: Id, env: &Env) -> State {
             }
             State::note(true, notes.join(" "))
         }
-        Id::Hyprland => {
-            let present = installed_specs(&HYPRLAND_PACKAGES);
-            if present.contains("hyprland") {
-                let miss = missing(&HYPRLAND_PACKAGES, &present);
-                return State::note(true, if miss.is_empty() { String::new() } else { format!("Missing extras: {}", miss.join(", ")) });
-            }
-            State::ok(false)
+        Id::Zoolander => {
+            if which("zoolander") || rpm_ok("zoolander") { return State::note(true, if which("fuzzel") { "" } else { "fuzzel launcher is not installed." }); }
+            State::blocked(ZOOLANDER_BLOCKER)
         }
     }
 }
@@ -207,7 +204,7 @@ fn ensure_rpmfusion(nonfree: bool) -> String {
     let dnf = dnf_bin();
     let kinds: &[&str] = if nonfree { &["free", "nonfree"] } else { &["free"] };
     kinds.iter().map(|k| format!(
-        "rpm -q rpmfusion-{k}-release >/dev/null 2>&1 || {{ echo 'Enabling RPM Fusion {k}…'; {dnf} install -y https://mirrors.rpmfusion.org/{k}/fedora/rpmfusion-{k}-release-$(rpm -E %fedora).noarch.rpm; }}"
+        "rpm -q rpmfusion-{k}-release >/dev/null 2>&1 || {{ echo 'Enabling RPM Fusion {k}…'; {dnf} install -y https://mirrors.rpmfusion.org/{k}/fedora/rpmfusion-{k}-release-$(rpm -E %fedora).noarch.rpm; }}\nrpm -q rpmfusion-{k}-release >/dev/null 2>&1 || {{ echo 'ERROR: rpmfusion-{k}-release did not install – the release URL for Fedora '$(rpm -E %fedora)' may not exist yet.' >&2; exit 1; }}"
     )).collect::<Vec<_>>().join("\n")
 }
 
@@ -238,7 +235,8 @@ pub fn command(id: Id) -> Cmd {
         Id::ProtonUp => Cmd::flatpak(&["install", "-y", "--noninteractive", "flathub", PROTONUP_APP]),
         Id::CachyOs => script(format!("set -e; {dnf} copr enable -y bieszczaders/kernel-cachyos; setsebool -P domain_kernel_load_modules 1; {dnf} install -y kernel-cachyos kernel-cachyos-devel-matched || {dnf} install -y kernel-cachyos")),
         Id::NvidiaHeaders => { let mut a = vec![dnf, "install", "-y"]; a.extend(NVIDIA_HEADER_PACKAGES); Cmd::root(&a) }
-        Id::Hyprland => script(format!("set -e; {dnf} copr enable -y solopasha/hyprland; {dnf} install -y {}", HYPRLAND_PACKAGES.join(" "))),
+        // Unreachable while the probe marks Zoolander unavailable; harmless if ever invoked.
+        Id::Zoolander => Cmd::user(&["echo", "Zoolander has no Fedora package source yet."]),
     }
 }
 
@@ -254,6 +252,7 @@ mod tests {
     fn every_privileged_tweak_uses_pkexec_and_flatpak_does_not() {
         for t in &TWEAKS {
             let c = command(t.id);
+            if t.id == Id::Zoolander { continue; }
             assert_eq!(c.pkexec, t.id != Id::ProtonUp, "{:?}", t.id);
         }
     }
@@ -295,6 +294,21 @@ mod tests {
         let s = text(&command(Id::DnfSpeed));
         assert!(s.contains("max_parallel_downloads"));
         if dnf_bin() == "dnf5" { assert!(!s.contains("fastestmirror=True'"), "dnf5 doesn't implement fastestmirror"); }
+    }
+
+    #[test]
+    fn zoolander_is_blocked_with_a_reason_and_never_privileged() {
+        assert!(ZOOLANDER_BLOCKER.contains("PikaOS") && ZOOLANDER_BLOCKER.contains("won't guess"));
+        assert!(!command(Id::Zoolander).pkexec);
+        assert!(TWEAKS.iter().all(|t| t.title != "Hyprland desktop stack"));
+    }
+
+    #[test]
+    fn rpmfusion_release_urls_follow_the_official_pattern_and_fail_loudly() {
+        let s = text(&command(Id::Gaming));
+        assert!(s.contains("https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm"));
+        assert!(s.contains("https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm"));
+        assert!(s.contains("did not install"), "a bad URL must stop with a clear error");
     }
 
     #[test]

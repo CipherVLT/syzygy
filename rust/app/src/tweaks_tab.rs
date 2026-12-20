@@ -31,7 +31,7 @@ impl TweaksState {
             (Id::ProtonUp, s(true, true, "", "")),
             (Id::CachyOs, s(true, true, "Select it as default in the Kernels tab.", "")),
             (Id::NvidiaHeaders, s(false, true, "", "")),
-            (Id::Hyprland, s(false, true, "", "")),
+            (Id::Zoolander, s(false, false, tweaks::ZOOLANDER_BLOCKER, "")),
         ];
         self.loaded = true;
     }

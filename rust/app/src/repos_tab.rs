@@ -104,7 +104,7 @@ impl State {
                 if !self.armed("repo:rpmfusion") { return Task::none(); }
                 let s = &self.repos.setup;
                 let cmd = repos::cmd_rpmfusion(!s.rpmfusion_free, !s.rpmfusion_nonfree, &repos::fedora_version());
-                return self.start_run("Installing RPM Fusion".into(), vec![cmd]);
+                return self.start_run("Installing RPM Fusion".into(), vec![cmd, repos::cmd_rpmfusion_verify()]);
             }
             ReposMsg::InstallCoprPlugin => return self.start_run("Installing the COPR plugin".into(), vec![repos::cmd_install_copr_plugin()]),
             ReposMsg::Flathub => return self.start_run("Enabling full Flathub".into(), repos::cmds_flathub()),

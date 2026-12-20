@@ -127,6 +127,9 @@ pub fn cmd_set_enabled(id: &str, on: bool) -> Cmd {
     }
 }
 
+/// Shows which RPM Fusion repos ended up enabled, so a bad or half-applied install is visible.
+pub fn cmd_rpmfusion_verify() -> Cmd { Cmd::user(&[dnf_bin(), "repolist", "--enabled", "rpmfusion*"]) }
+
 pub fn cmd_rpmfusion(free: bool, nonfree: bool, ver: &str) -> Cmd {
     let mut a = vec!["install".to_string(), "-y".into()];
     if free { a.push(format!("https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-{ver}.noarch.rpm")); }

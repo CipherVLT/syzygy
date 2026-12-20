@@ -156,6 +156,9 @@ fn run_stream(cmd: Cmd) -> impl iced::futures::Stream<Item = RunEvent> {
 /// the sweep. Drawn fresh every frame (cheap: a few dozen circles).
 struct Eater { fraction: Option<f32>, t: f32, moon: iced::Color, stars: iced::Color }
 
+/// Mix toward white so the moon stays distinct from the (same-hue) stars.
+fn lighten(c: iced::Color, k: f32) -> iced::Color { iced::Color { r: c.r + (1.0 - c.r) * k, g: c.g + (1.0 - c.g) * k, b: c.b + (1.0 - c.b) * k, a: c.a } }
+
 const EATER_HEIGHT: f32 = 26.0;
 
 impl canvas::Program<Msg> for Eater {
@@ -178,7 +181,18 @@ impl canvas::Program<Msg> for Eater {
             let x = x0 + k as f32 * (x1 - x0) / n as f32;
             if x > mx + r * 0.6 {
                 let near = ((x - mx) / (r * 3.0)).clamp(0.0, 1.0); // stars about to be eaten twinkle bigger
-                frame.fill(&canvas::Path::circle(iced::Point::new(x, cy), 1.8 + (1.0 - near) * 0.9), self.stars);
+                let s = 2.6 + (1.0 - near) * 1.2;
+                let star = canvas::Path::new(|b| {
+                    // 4-point sparkle: long tips on the axes, short inner corners on the diagonals.
+                    for i in 0..8 {
+                        let ang = i as f32 * TAU / 8.0 - TAU / 4.0;
+                        let rad = if i % 2 == 0 { s } else { s * 0.38 };
+                        let p = iced::Point::new(x + rad * ang.cos(), cy + rad * ang.sin());
+                        if i == 0 { b.move_to(p) } else { b.line_to(p) }
+                    }
+                    b.close();
+                });
+                frame.fill(&star, self.stars);
             }
         }
 
@@ -209,7 +223,7 @@ impl State {
     /// Running: the moon-and-stars bar. Finished: a solid bar (green for success, red for failure).
     fn bar<'a>(&self, fraction: Option<f32>, t: f32, tint: iced::Color, track: iced::Color, running: bool) -> Element<'a, Msg> {
         if running {
-            return canvas(Eater { fraction, t, moon: tint, stars: self.col("muted") }).width(Length::Fill).height(EATER_HEIGHT).into();
+            return canvas(Eater { fraction, t, moon: lighten(tint, 0.28), stars: tint }).width(Length::Fill).height(EATER_HEIGHT).into();
         }
         progress_bar(0.0..=1.0, 1.0)
             .girth(8)

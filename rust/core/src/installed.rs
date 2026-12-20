@@ -121,9 +121,16 @@ pub fn lock_reason(p: &Package, protected: &[String], running_kernel: &str) -> O
 
 /// Every whitespace-separated term must appear in name, summary or app id.
 pub fn filter_matches(p: &Package, query: &str) -> bool {
-    let hay = format!("{} {} {}", p.name, p.summary, p.app_id.as_deref().unwrap_or("")).to_lowercase();
-    query.split_whitespace().all(|t| hay.contains(&t.to_lowercase()))
+    let terms = filter_terms(query);
+    terms.iter().all(|t| haystack(p).contains(t.as_str()))
 }
+
+/// Lower-cased text a filter is matched against (compute once per package, not per keystroke).
+pub fn haystack(p: &Package) -> String {
+    format!("{} {} {}", p.name, p.summary, p.app_id.as_deref().unwrap_or("")).to_lowercase()
+}
+
+pub fn filter_terms(query: &str) -> Vec<String> { query.split_whitespace().map(str::to_lowercase).collect() }
 
 /// Remove exactly the displayed build (`name-version.arch`) so other versions stay.
 pub fn cmd_remove_rpm(p: &Package) -> Cmd {
@@ -187,5 +194,13 @@ mod tests {
         let c = cmd_remove_rpm(&p);
         assert!(c.pkexec);
         assert_eq!(c.argv.last().unwrap(), "kernel-core-6.19.0-1.fc45.x86_64");
+    }
+
+    #[test]
+    fn filter_uses_lowercase_haystack_and_all_terms() {
+        let mut p = Package::new("Firefox", "1", Source::Dnf);
+        p.summary = "Web Browser".into();
+        assert!(filter_matches(&p, "fire BROWSER") && !filter_matches(&p, "fire chrome") && filter_matches(&p, ""));
+        assert_eq!(haystack(&p), "firefox web browser ");
     }
 }

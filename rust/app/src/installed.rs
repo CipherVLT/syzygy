@@ -17,6 +17,12 @@ pub struct Inventory {
     pub user_installed: HashSet<String>,
     pub protected: Vec<String>,
     pub running_kernel: String,
+    /// `core::haystack` of every package, same order (built once per load).
+    pub hay: Vec<String>,
+}
+
+impl Inventory {
+    pub fn index(&mut self) { self.hay = self.packages.iter().map(core::haystack).collect(); }
 }
 
 pub struct InstalledState {
@@ -39,10 +45,12 @@ impl InstalledState {
     pub fn needs_load(&self) -> bool { !self.loaded && !self.loading }
 
     fn visible(&self) -> Vec<&Package> {
-        self.inv.packages.iter()
-            .filter(|p| self.source.allows(p))
-            .filter(|p| !self.user_only || p.source == Source::Flatpak || self.inv.user_installed.contains(&p.name))
-            .filter(|p| core::filter_matches(p, &self.filter))
+        let terms = core::filter_terms(&self.filter);
+        self.inv.packages.iter().zip(&self.inv.hay)
+            .filter(|(p, _)| self.source.allows(p))
+            .filter(|(p, _)| !self.user_only || p.source == Source::Flatpak || self.inv.user_installed.contains(&p.name))
+            .filter(|(_, h)| terms.iter().all(|t| h.contains(t.as_str())))
+            .map(|(p, _)| p)
             .collect()
     }
 }
@@ -52,12 +60,15 @@ fn load_inventory() -> Inventory {
     let mut packages = core::list_rpms();
     packages.extend(core::list_flatpak_apps());
     packages.sort_by_key(|p| p.name.to_lowercase());
-    Inventory {
+    let mut inv = Inventory {
         packages,
         user_installed: user_handle.join().unwrap_or_default(),
         protected: core::protected_patterns(),
         running_kernel: core::running_kernel(),
-    }
+        hay: vec![],
+    };
+    inv.index();
+    inv
 }
 
 impl InstalledState {
@@ -71,6 +82,7 @@ impl InstalledState {
             if s == Source::Flatpak { p.app_id = Some("com.vysp3r.ProtonPlus".into()); }
             self.inv.packages.push(p);
         }
+        self.inv.index();
         self.inv.protected = vec!["systemd".into()];
         self.inv.running_kernel = "6.20.1-1.fc45.x86_64".into();
         self.loaded = true;

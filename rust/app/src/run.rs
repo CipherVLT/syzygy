@@ -16,6 +16,18 @@ use crate::{Msg, State};
 #[derive(Clone, Debug)]
 pub enum RunEvent { Line(String), Done(Option<i32>), Failed(String) }
 
+/// What a finished run should refresh.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reload { Nothing, Firmware, Everything }
+
+/// Previews and read-only checks change nothing; a firmware metadata refresh only affects the
+/// firmware list; everything else may have changed packages, repos, kernels or devices.
+pub fn reload_scope(title: &str) -> Reload {
+    if title.starts_with("Preview:") || title == "Check package database" { Reload::Nothing }
+    else if title == "Refreshing firmware metadata" { Reload::Firmware }
+    else { Reload::Everything }
+}
+
 pub struct Run {
     pub title: String,
     pub lines: VecDeque<String>,
@@ -39,6 +51,7 @@ impl Run {
     fn next_command(&mut self) -> Option<Task<Msg>> {
         let cmd = self.queue.pop_front()?;
         self.push(cmd.display());
+        syzygy_core::cmd::trace(&format!("start {}", cmd.display()));
         let task = Task::stream(run_stream(cmd.clone())).map(Msg::Run);
         self.current = Some(cmd);
         Some(task)
@@ -256,6 +269,15 @@ mod tests {
         assert!(!ok);
         assert_eq!(run.outcome, Some(Err("Authentication was dismissed".into())));
         assert_eq!(run.lines.len(), 1, "second command must not start after a failure");
+    }
+
+    #[test]
+    fn only_real_changes_trigger_reloads() {
+        assert_eq!(reload_scope("Preview: Remove unused packages"), Reload::Nothing);
+        assert_eq!(reload_scope("Check package database"), Reload::Nothing);
+        assert_eq!(reload_scope("Refreshing firmware metadata"), Reload::Firmware);
+        assert_eq!(reload_scope("Updating firmware"), Reload::Everything);
+        assert_eq!(reload_scope("Remove unused packages"), Reload::Everything);
     }
 
     #[test]

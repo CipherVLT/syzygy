@@ -395,7 +395,8 @@ impl State {
                     }
                     syzygy_core::search::invalidate_caches();
                     self.updates.selected.clear();
-                    return Task::batch([task, self.reload_after_change()]);
+                    let title = self.run.as_ref().map(|r| r.title.clone()).unwrap_or_default();
+                    return Task::batch([task, self.reload_after_change(&title)]);
                 }
                 return task;
             }
@@ -414,17 +415,28 @@ impl State {
     }
 
     /// After a successful transaction every list that shows package state is stale.
-    fn reload_after_change(&mut self) -> Task<Msg> {
+    /// After a successful change: refresh what is on screen now and mark every other tab stale
+    /// so it reloads when opened (instead of running dnf/flatpak/fwupd/rpm probes for tabs nobody
+    /// is looking at). Read-only runs (previews, checks) change nothing and reload nothing.
+    fn reload_after_change(&mut self, title: &str) -> Task<Msg> {
+        syzygy_core::cmd::trace(&format!("reload after \"{title}\""));
+        match run::reload_scope(title) {
+            run::Reload::Nothing => return Task::none(),
+            run::Reload::Firmware => return if self.tab == Tab::Devices { Task::done(Msg::Dev(devices_tab::DevMsg::RescanFw)) } else { Task::none() },
+            run::Reload::Everything => {}
+        }
+        let tab = self.tab;
         let mut tasks = vec![Task::done(Msg::UpdatesRefresh), check_terra()];
-        if self.installed.loaded { tasks.push(self.load_installed()); }
-        if self.flatpak.loaded { tasks.push(self.load_flatpak()); }
-        if self.maint.loaded { tasks.push(self.load_maintenance()); }
-        if self.repos.loaded { tasks.push(self.load_repos()); }
-        if self.kernels.loaded { tasks.push(self.load_kernels()); }
-        if self.tweaks.loaded { tasks.push(self.load_tweaks()); }
-        if self.fpm.loaded { tasks.push(self.load_fpm()); }
-        if self.devices.loaded { tasks.push(self.load_devices()); }
-        if !self.search.query.trim().is_empty() { tasks.push(Task::done(Msg::SearchNow)); }
+        macro_rules! stale { ($t:expr, $s:expr, $load:expr) => { if $s.loaded { if tab == $t { tasks.push($load); } else { $s.loaded = false; } } }; }
+        stale!(Tab::Installed, self.installed, self.load_installed());
+        stale!(Tab::Flatpak, self.flatpak, self.load_flatpak());
+        stale!(Tab::Maintenance, self.maint, self.load_maintenance());
+        stale!(Tab::Repos, self.repos, self.load_repos());
+        stale!(Tab::Kernels, self.kernels, self.load_kernels());
+        stale!(Tab::Tweaks, self.tweaks, self.load_tweaks());
+        stale!(Tab::Fpm, self.fpm, self.load_fpm());
+        stale!(Tab::Devices, self.devices, self.load_devices());
+        if tab == Tab::Search && !self.search.query.trim().is_empty() { tasks.push(Task::done(Msg::SearchNow)); }
         Task::batch(tasks)
     }
 

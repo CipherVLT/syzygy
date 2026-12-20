@@ -22,8 +22,21 @@ pub fn which(bin: &str) -> bool {
 
 /// `dnf5` when present, else `dnf`.
 pub fn dnf_bin() -> &'static str {
-    if which("dnf5") { "dnf5" } else { "dnf" }
+    static BIN: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    BIN.get_or_init(|| if which("dnf5") { "dnf5" } else { "dnf" })
 }
+
+/// `SYZYGY_TRACE=1` prints every spawned command with its duration to stderr (for finding
+/// repeated or slow process spawns). Off by default.
+pub fn trace_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("SYZYGY_TRACE").is_ok_and(|v| !v.is_empty() && v != "0"))
+}
+
+pub fn trace(msg: &str) {
+    if trace_enabled() { eprintln!("[trace {:>8.3}s] {msg}", START.get_or_init(Instant::now).elapsed().as_secs_f64()); }
+}
+static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
 /// Run `argv`, capture stdout/stderr, kill it after `timeout`. Never blocks forever, never panics.
 pub fn run(argv: &[&str], timeout: Duration) -> Output {
@@ -35,6 +48,7 @@ pub fn run_with_env(argv: &[&str], timeout: Duration, env: &[(&str, &str)]) -> O
     let Some((program, args)) = argv.split_first() else {
         return Output { error: Some("empty command".into()), ..Default::default() };
     };
+    let t0 = Instant::now();
     let mut child = match Command::new(program).args(args).envs(env.iter().copied()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
         Ok(c) => c,
         Err(e) => return Output { error: Some(format!("Command not found: {program} ({e})")), code: Some(127), ..Default::default() },
@@ -56,6 +70,7 @@ pub fn run_with_env(argv: &[&str], timeout: Duration, env: &[(&str, &str)]) -> O
     }
     let stdout = t_out.join().unwrap_or_default();
     let stderr = t_err.join().unwrap_or_default();
+    if trace_enabled() { trace(&format!("ran {} ({} ms, code {:?}{})", argv.join(" "), t0.elapsed().as_millis(), code, if timed_out { ", TIMED OUT" } else { "" })); }
     Output { ok: code == Some(0) && !timed_out, code, stdout, stderr, timed_out, error: None }
 }
 

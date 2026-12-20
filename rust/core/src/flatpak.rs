@@ -69,6 +69,17 @@ pub fn cmd_uninstall(app_id: &str, branch: &str, arch: &str, installation: &str)
     Cmd::flatpak(&args)
 }
 
+/// `flatpak repair --system` verifies the whole installation and needs root (no polkit helper).
+pub fn cmd_repair_system() -> Cmd {
+    let mut c = Cmd::flatpak(&["repair", "--system"]);
+    c.pkexec = true;
+    c
+}
+
+pub fn cmd_update_all() -> Cmd {
+    Cmd::flatpak(&["update", "-y", "--noninteractive"])
+}
+
 pub fn cmd_install(app_id: &str, remote: &str) -> Cmd {
     Cmd::flatpak(&["install", "-y", "--noninteractive", if remote.is_empty() { "flathub" } else { remote }, app_id])
 }
@@ -97,6 +108,14 @@ mod tests {
         assert_eq!(e.len(), 2);
         assert_eq!((e[0].application.as_str(), e[0].origin.as_str(), e[0].installation.as_str()), ("org.mozilla.firefox", "flathub", "system"));
         assert_eq!((e[1].branch.as_str(), e[1].installation.as_str()), ("stable", "system"));
+    }
+
+    #[test]
+    fn repair_needs_root_but_update_does_not() {
+        let r = cmd_repair_system();
+        assert!(r.pkexec && r.full_argv() == ["pkexec", "flatpak", "repair", "--system"]);
+        let u = cmd_update_all();
+        assert!(!u.pkexec && u.argv == ["flatpak", "update", "-y", "--noninteractive"]);
     }
 
     #[test]

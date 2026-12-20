@@ -4,6 +4,7 @@
 //! desktop (mangowm `blur=`, Hyprland, …) whether the compositor blurs it or whether to use a
 //! near-opaque tint instead – never both.
 
+mod flatpak_tab;
 mod icons;
 mod installed;
 mod run;
@@ -118,6 +119,12 @@ pub enum Msg {
     UpdatesToggle(String, bool),
     UpdatesSelectAll(bool),
     UpdatesRun,
+    // flatpak
+    FlatpakLoaded(Vec<Package>),
+    FlatpakFilter(String),
+    FlatpakReload,
+    FlatpakUpdateAll,
+    FlatpakRepair,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,6 +143,7 @@ pub struct State {
     pub search: search::SearchState,
     pub installed: installed::InstalledState,
     pub updates: updates::UpdatesState,
+    pub flatpak: flatpak_tab::FlatpakState,
 }
 
 // ------------------------------------------------------------------------ settings
@@ -185,6 +193,7 @@ impl State {
             search: Default::default(),
             installed: Default::default(),
             updates: Default::default(),
+            flatpak: Default::default(),
         };
         let mut s = s;
         if demo() {
@@ -217,12 +226,13 @@ impl State {
     fn seed_demo(&mut self) {
         use syzygy_core::cmd::Cmd;
         let spec = std::env::var("SYZYGY_DEMO").unwrap_or_default();
-        self.tab = match spec.split(',').next().unwrap_or("") { "installed" => Tab::Installed, "updates" => Tab::Updates, _ => Tab::Search };
+        self.tab = match spec.split(',').next().unwrap_or("") { "installed" => Tab::Installed, "updates" => Tab::Updates, "flatpak" => Tab::Flatpak, _ => Tab::Search };
         self.terra = Some(if spec.contains("enabled") { TerraStatus::Enabled } else { TerraStatus::Missing });
         self.search.demo_seed();
         if spec.contains("terra") { self.search.source = SourceFilter::Terra; }
         self.installed.demo_seed();
         self.updates.demo_seed();
+        self.flatpak.demo_seed();
         self.row = Some("rpm:lutris-0.5.22-5.fc45.x86_64".into());
         if spec.contains("run") {
             let (mut run, _t) = run::Run::start("Installing Lutris".into(), vec![Cmd::flatpak(&["install", "-y", "flathub", "net.lutris.Lutris"])]);
@@ -255,6 +265,7 @@ impl State {
                 self.confirm = None;
                 return match t {
                     Tab::Installed if self.installed.needs_load() => self.load_installed(),
+                    Tab::Flatpak if self.flatpak.needs_load() => self.load_flatpak(),
                     _ => Task::none(),
                 };
             }
@@ -305,6 +316,8 @@ impl State {
             | Msg::InstalledUserOnly(_) | Msg::InstalledMore | Msg::InstalledReload => return self.update_installed(msg),
             Msg::UpdatesFilter(_) | Msg::UpdatesRefresh | Msg::UpdatesLoaded(..) | Msg::UpdatesToggle(..)
             | Msg::UpdatesSelectAll(_) | Msg::UpdatesRun => return self.update_updates(msg),
+            Msg::FlatpakLoaded(_) | Msg::FlatpakFilter(_) | Msg::FlatpakReload | Msg::FlatpakUpdateAll
+            | Msg::FlatpakRepair => return self.update_flatpak(msg),
         }
         Task::none()
     }
@@ -313,6 +326,7 @@ impl State {
     fn reload_after_change(&mut self) -> Task<Msg> {
         let mut tasks = vec![Task::done(Msg::UpdatesRefresh), check_terra()];
         if self.installed.loaded { tasks.push(self.load_installed()); }
+        if self.flatpak.loaded { tasks.push(self.load_flatpak()); }
         if !self.search.query.trim().is_empty() { tasks.push(Task::done(Msg::SearchNow)); }
         Task::batch(tasks)
     }
@@ -376,6 +390,7 @@ impl State {
             Tab::Search => self.search_page(),
             Tab::Installed => self.installed_page(),
             Tab::Updates => self.updates_page(),
+            Tab::Flatpak => self.flatpak_page(),
             other => {
                 let name = TABS.iter().find(|t| t.0 == other).map_or("", |t| t.1);
                 container(

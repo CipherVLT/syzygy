@@ -11,6 +11,7 @@ mod repos_tab;
 mod kernels_tab;
 mod tweaks_tab;
 mod fpm_tab;
+mod devices_tab;
 mod installed;
 mod run;
 mod search;
@@ -20,7 +21,7 @@ mod updates;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use iced::widget::{column, container, row, text, Space};
+use iced::widget::{column, container, row, Space};
 use iced::{time, Background, Border, Color, Element, Length, Subscription, Task, Theme};
 use icons::Icon;
 use syzygy_core::cmd::Cmd;
@@ -112,6 +113,7 @@ pub enum Msg {
     Kernels(kernels_tab::KernelsMsg),
     Tweaks(tweaks_tab::TweaksMsg),
     Fpm(fpm_tab::FpmMsg),
+    Dev(devices_tab::DevMsg),
     // search
     SearchInput(String),
     SearchDebounce(u64),
@@ -176,6 +178,7 @@ pub struct State {
     pub kernels: kernels_tab::KernelsState,
     pub tweaks: tweaks_tab::TweaksState,
     pub fpm: fpm_tab::FpmState,
+    pub devices: devices_tab::DevState,
 }
 
 // ------------------------------------------------------------------------ settings
@@ -235,6 +238,7 @@ impl State {
             kernels: Default::default(),
             tweaks: Default::default(),
             fpm: Default::default(),
+            devices: Default::default(),
         };
         let mut s = s;
         if demo() {
@@ -267,7 +271,7 @@ impl State {
     fn seed_demo(&mut self) {
         use syzygy_core::cmd::Cmd;
         let spec = std::env::var("SYZYGY_DEMO").unwrap_or_default();
-        self.tab = match spec.split(',').next().unwrap_or("") { "installed" => Tab::Installed, "updates" => Tab::Updates, "flatpak" => Tab::Flatpak, "maintenance" => Tab::Maintenance, "repos" => Tab::Repos, "kernels" => Tab::Kernels, "tweaks" => Tab::Tweaks, "fpm" => Tab::Fpm, _ => Tab::Search };
+        self.tab = match spec.split(',').next().unwrap_or("") { "installed" => Tab::Installed, "updates" => Tab::Updates, "flatpak" => Tab::Flatpak, "maintenance" => Tab::Maintenance, "repos" => Tab::Repos, "kernels" => Tab::Kernels, "tweaks" => Tab::Tweaks, "fpm" => Tab::Fpm, "devices" => Tab::Devices, _ => Tab::Search };
         self.terra = Some(if spec.contains("enabled") { TerraStatus::Enabled } else { TerraStatus::Missing });
         self.search.demo_seed();
         if spec.contains("terra") { self.search.source = SourceFilter::Terra; }
@@ -280,6 +284,7 @@ impl State {
         self.kernels.demo_seed();
         self.tweaks.demo_seed();
         self.fpm.demo_seed(&spec);
+        self.devices.demo_seed(&spec);
         self.row = Some("rpm:lutris-0.5.22-5.fc45.x86_64".into());
         if spec.contains("run") {
             let (mut run, _t) = run::Run::start("Installing Lutris".into(), vec![Cmd::flatpak(&["install", "-y", "flathub", "net.lutris.Lutris"])]);
@@ -318,6 +323,7 @@ impl State {
                     Tab::Kernels if self.kernels.needs_load() => self.load_kernels(),
                     Tab::Tweaks if self.tweaks.needs_load() => self.load_tweaks(),
                     Tab::Fpm if self.fpm.needs_load() => self.load_fpm(),
+                    Tab::Devices if self.devices.needs_load() => self.load_devices(),
                     _ => Task::none(),
                 };
             }
@@ -348,6 +354,7 @@ impl State {
             Msg::Kernels(k) => return self.update_kernels(k),
             Msg::Tweaks(t) => return self.update_tweaks(t),
             Msg::Fpm(f) => return self.update_fpm(f),
+            Msg::Dev(d) => return self.update_devices(d),
             Msg::TerraStatus(st) => self.terra = Some(st),
             Msg::TerraEnable => {
                 if let Some(cmd) = self.terra.and_then(terra::cmd_for) {
@@ -404,6 +411,7 @@ impl State {
         if self.kernels.loaded { tasks.push(self.load_kernels()); }
         if self.tweaks.loaded { tasks.push(self.load_tweaks()); }
         if self.fpm.loaded { tasks.push(self.load_fpm()); }
+        if self.devices.loaded { tasks.push(self.load_devices()); }
         if !self.search.query.trim().is_empty() { tasks.push(Task::done(Msg::SearchNow)); }
         Task::batch(tasks)
     }
@@ -474,19 +482,7 @@ impl State {
             Tab::Kernels => self.kernels_page(),
             Tab::Tweaks => self.tweaks_page(),
             Tab::Fpm => self.fpm_page(),
-            other => {
-                let name = TABS.iter().find(|t| t.0 == other).map_or("", |t| t.1);
-                container(
-                    column![
-                        text(name).size(18).color(self.col("text")),
-                        text("Not ported yet – this tab is still in the Python app.").size(13).color(self.col("muted")),
-                    ]
-                    .spacing(6),
-                )
-                .padding(24)
-                .width(Length::Fill)
-                .into()
-            }
+            Tab::Devices => self.devices_page(),
         };
         let mut page = column![container(content).height(Length::Fill)].spacing(10).height(Length::Fill).width(Length::Fill);
         if let Some(run) = &self.run {

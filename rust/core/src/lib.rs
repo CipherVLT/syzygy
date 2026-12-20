@@ -13,6 +13,7 @@ pub mod desktop_blur;
 pub mod dnf5d;
 pub mod flatpak;
 pub mod installed;
+pub mod maintenance;
 pub mod models;
 pub mod progress;
 pub mod search;

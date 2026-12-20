@@ -78,6 +78,10 @@ impl Cmd {
         argv.extend(args.iter().map(|s| s.to_string()));
         Self { argv, pkexec: false }
     }
+    /// Any program as root via pkexec.
+    pub fn root(args: &[&str]) -> Self { Self { argv: args.iter().map(|s| s.to_string()).collect(), pkexec: true } }
+    /// Any program as the current user.
+    pub fn user(args: &[&str]) -> Self { Self { argv: args.iter().map(|s| s.to_string()).collect(), pkexec: false } }
     pub fn with(mut self, extra: impl IntoIterator<Item = String>) -> Self {
         self.argv.extend(extra);
         self

@@ -14,6 +14,7 @@ pub mod dnf5d;
 pub mod flatpak;
 pub mod installed;
 pub mod maintenance;
+pub mod repos;
 pub mod models;
 pub mod progress;
 pub mod search;

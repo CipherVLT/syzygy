@@ -48,6 +48,8 @@ impl SearchState {
             mk("Lutris", "0.5.23", Source::Flatpak, "flathub", false, "Open Gaming Platform"),
             mk("lutris-gtk", "0.5.23-1.fc45", Source::Terra, "terra", false, "Lutris from Terra"),
             mk("wine-mono", "10.4.1-3.fc45", Source::Dnf, "fedora", true, "Mono for Wine"),
+            mk("The Honkers Railway Launcher", "1.15.3", Source::Flatpak, "flathub", true, "Launcher"),
+            mk("wineglass", "1.2.1-6.20191110git7b2958e.14.fc45", Source::Dnf, "fedora", false, "Wine glass"),
             mk("wineasio", "1.3.0-1.fc45", Source::Terra, "terra", false, "ASIO driver"),
             mk("ProtonPlus", "0.6.10", Source::Flatpak, "flathub", true, "Manage Proton and Wine builds"),
             mk("lutris-extras", "1.0-1.fc45", Source::Copr, "copr:fedorainfracloud.org:x:y", false, "COPR addon"),

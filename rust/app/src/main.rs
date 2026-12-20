@@ -226,7 +226,8 @@ impl State {
         self.row = Some("rpm:lutris-0.5.22-5.fc45.x86_64".into());
         if spec.contains("run") {
             let (mut run, _t) = run::Run::start("Installing Lutris".into(), vec![Cmd::flatpak(&["install", "-y", "flathub", "net.lutris.Lutris"])]);
-            run.step = Some((7, 18));
+            if !spec.contains("indet") { run.progress.feed("Installing 7/18… 41%"); for _ in 0..300 { run.progress.tick(); } }
+            run.now = run.started + std::time::Duration::from_millis(700);
             for l in ["Looking for matches…", "Installing 7/18… ████████░░░░░░░ 41%  54.2 MB/s", "Installing runtime org.gnome.Platform//48"] { run.lines.push_back(l.into()); }
             self.run = Some(run);
         }
@@ -269,7 +270,7 @@ impl State {
             }
             Msg::Tick(now) => {
                 if let Some(r) = self.run.as_mut() {
-                    r.now = now;
+                    r.tick(now);
                 }
             }
             Msg::DismissRun => {

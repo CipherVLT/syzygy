@@ -7,6 +7,11 @@ use syzygy_core::models::{Package, Source};
 use crate::icons::{icon, Icon};
 use crate::{spacer, Action, Msg, State, TABS};
 
+/// Shorten to `max` characters with an ellipsis (rows never overflow into the next column).
+pub fn ellipsize(s: &str, max: usize) -> String {
+    if s.chars().count() <= max { s.to_string() } else { format!("{}…", s.chars().take(max.saturating_sub(1)).collect::<String>().trim_end()) }
+}
+
 impl State {
     pub fn header(&self) -> Element<'_, Msg> {
         let title = TABS.iter().find(|t| t.0 == self.tab).map_or("", |t| t.1);
@@ -223,11 +228,11 @@ impl State {
             text("").into()
         };
 
-        let mut name = row![text(&p.name).size(13).color(name_c).wrapping(iced::widget::text::Wrapping::None)].spacing(8).align_y(iced::Alignment::Center);
+        let mut name = row![text(ellipsize(&p.name, 30)).size(13).color(name_c).wrapping(iced::widget::text::Wrapping::None)].spacing(8).align_y(iced::Alignment::Center);
         if p.installed && installable { name = name.push(self.badge("installed", self.col("success"))); }
         let line = row![
-            container(name).width(Length::FillPortion(4)),
-            text(&p.version).size(12).font(iced::Font::MONOSPACE).color(sub_c).width(Length::FillPortion(3)).wrapping(iced::widget::text::Wrapping::None),
+            container(name).width(Length::FillPortion(5)),
+            text(ellipsize(&p.version, 24)).size(12).font(iced::Font::MONOSPACE).color(sub_c).width(Length::FillPortion(3)).wrapping(iced::widget::text::Wrapping::None),
             container(self.badge(p.source.label(), src_tint)).width(70),
             text(p.size.clone().unwrap_or_else(|| p.repo.clone())).size(11).color(muted).width(Length::FillPortion(2)),
             container(action).width(176).align_x(iced::alignment::Horizontal::Right),
@@ -235,7 +240,8 @@ impl State {
         .spacing(12)
         .align_y(iced::Alignment::Center);
 
-        let body = lock.unwrap_or_else(|| p.summary.clone());
+        let shortened = p.name.chars().count() > 30 || p.version.chars().count() > 24;
+        let body = lock.unwrap_or_else(|| if shortened { format!("{} {}\n{}", p.name, p.version, p.summary).trim().to_string() } else { p.summary.clone() });
         self.tip(self.row_card(line, key), &body)
     }
 }

@@ -8,7 +8,7 @@ use iced::futures::{SinkExt, StreamExt};
 use iced::widget::{column, container, progress_bar, row, scrollable, text, Space};
 use iced::{border, Background, Border, Element, Length, Task};
 use syzygy_core::cmd::{explain_exit, Cmd};
-use syzygy_core::progress::{format_elapsed, parse_step};
+use syzygy_core::progress::{format_elapsed, Progress};
 
 use crate::icons::{icon, Icon};
 use crate::{Msg, State};
@@ -19,7 +19,7 @@ pub enum RunEvent { Line(String), Done(Option<i32>), Failed(String) }
 pub struct Run {
     pub title: String,
     pub lines: VecDeque<String>,
-    pub step: Option<(u32, u32)>,
+    pub progress: Progress,
     pub started: Instant,
     pub now: Instant,
     pub outcome: Option<Result<(), String>>,
@@ -30,7 +30,8 @@ pub struct Run {
 impl Run {
     pub fn start(title: String, cmds: Vec<Cmd>) -> (Self, Task<Msg>) {
         let now = Instant::now();
-        let mut run = Run { title, lines: VecDeque::new(), step: None, started: now, now, outcome: None, queue: cmds.into(), current: None };
+        let n = cmds.len();
+        let mut run = Run { title, lines: VecDeque::new(), progress: Progress::new(n), started: now, now, outcome: None, queue: cmds.into(), current: None };
         let task = run.next_command().unwrap_or_else(Task::none);
         (run, task)
     }
@@ -38,10 +39,15 @@ impl Run {
     fn next_command(&mut self) -> Option<Task<Msg>> {
         let cmd = self.queue.pop_front()?;
         self.push(cmd.display());
-        self.step = None;
         let task = Task::stream(run_stream(cmd.clone())).map(Msg::Run);
         self.current = Some(cmd);
         Some(task)
+    }
+
+    /// Per-frame animation step (easing of the bar).
+    pub fn tick(&mut self, now: Instant) {
+        self.now = now;
+        self.progress.tick();
     }
 
     fn push(&mut self, line: String) {
@@ -55,9 +61,7 @@ impl Run {
     pub fn handle(&mut self, ev: RunEvent) -> (Task<Msg>, bool) {
         match ev {
             RunEvent::Line(l) => {
-                if let Some(step) = parse_step(&l) {
-                    self.step = Some(step);
-                }
+                self.progress.feed(&l);
                 self.push(l);
             }
             RunEvent::Done(code) => {
@@ -65,8 +69,12 @@ impl Run {
                 match failure {
                     Some(why) => self.outcome = Some(Err(why)),
                     None => match self.next_command() {
-                        Some(task) => return (task, false),
+                        Some(task) => {
+                            self.progress.next_command();
+                            return (task, false);
+                        }
                         None => {
+                            self.progress.finish();
                             self.outcome = Some(Ok(()));
                             return (Task::none(), true);
                         }
@@ -130,6 +138,37 @@ fn run_stream(cmd: Cmd) -> impl iced::futures::Stream<Item = RunEvent> {
 }
 
 impl State {
+    /// Determinate bar when progress is known; otherwise a segment gliding back and forth
+    /// (ease-in-out, no jump at the ends).
+    fn bar<'a>(&self, fraction: Option<f32>, t: f32, tint: iced::Color, track: iced::Color) -> Element<'a, Msg> {
+        match fraction {
+            Some(f) => progress_bar(0.0..=1.0, f.clamp(0.0, 1.0))
+                .girth(8)
+                .style(move |_| progress_bar::Style { background: Background::Color(track), bar: Background::Color(tint), border: border::rounded(4) })
+                .into(),
+            None => {
+                const SEG: u16 = 28; // segment width in percent
+                let phase = (t / 1.6).fract(); // 1.6 s per sweep
+                let tri = if phase < 0.5 { phase * 2.0 } else { 2.0 - phase * 2.0 };
+                let eased = tri * tri * (3.0 - 2.0 * tri); // smoothstep
+                let left = (eased * (100 - SEG) as f32).round() as u16;
+                container(row![
+                    Space::new().width(Length::FillPortion(left.max(1))),
+                    container(Space::new()).width(Length::FillPortion(SEG)).height(8).style(move |_| container::Style {
+                        background: Some(Background::Color(tint)),
+                        border: border::rounded(4),
+                        ..Default::default()
+                    }),
+                    Space::new().width(Length::FillPortion((100 - SEG - left).max(1))),
+                ])
+                .width(Length::Fill)
+                .height(8)
+                .style(move |_| container::Style { background: Some(Background::Color(track)), border: border::rounded(4), ..Default::default() })
+                .into()
+            }
+        }
+    }
+
     /// Progress / downloads area: step counter or sweeping bar, elapsed time, live output.
     pub fn activity<'a>(&self, run: &'a Run) -> Element<'a, Msg> {
         let elapsed = format_elapsed(run.now.duration_since(run.started).as_secs_f64());
@@ -138,13 +177,17 @@ impl State {
             Some(Ok(())) => (format!("Done  ·  {elapsed}"), self.col("success"), Icon::Check),
             Some(Err(e)) => (format!("{e}  ·  {elapsed}"), self.col("danger"), Icon::Close),
         };
-        let value = match (&run.outcome, run.step) {
-            (Some(Ok(())), _) => 1.0,
-            (_, Some((d, t))) => d as f32 / t.max(1) as f32,
-            (None, None) => ((run.now.duration_since(run.started).as_secs_f32() * 0.6) % 1.0).max(0.04),
-            (Some(Err(_)), None) => 0.0,
+        let t = run.now.duration_since(run.started).as_secs_f32();
+        let fraction = match &run.outcome {
+            Some(Ok(())) => Some(1.0),
+            Some(Err(_)) => run.progress.fraction().or(Some(0.0)),
+            None => run.progress.fraction(),
         };
-        let step = run.step.map(|(d, t)| format!("step {d} of {t}  ·  {}%", d * 100 / t.max(1))).unwrap_or_default();
+        let step = match (run.progress.step(), fraction) {
+            (Some((d, tot)), Some(f)) => format!("step {d} of {tot}  ·  {:.0}%", f * 100.0),
+            (None, Some(f)) if run.outcome.is_none() => format!("{:.0}%", f * 100.0),
+            _ => String::new(),
+        };
         let (track, term_bg, term_fg) = (self.col("border"), self.col("terminal_bg"), self.col("terminal_text"));
         let lines: Vec<Element<'_, Msg>> = run
             .lines
@@ -171,11 +214,7 @@ impl State {
         container(
             column![
                 head_row,
-                progress_bar(0.0..=1.0, value).girth(8).style(move |_| progress_bar::Style {
-                    background: Background::Color(track),
-                    bar: Background::Color(tint),
-                    border: border::rounded(4),
-                }),
+                self.bar(fraction, t, tint, track),
                 container(scrollable(column(lines).spacing(1)).anchor_bottom().height(150))
                     .padding(8)
                     .width(Length::Fill)
@@ -223,6 +262,6 @@ mod tests {
     fn step_counter_is_parsed_from_output() {
         let (mut run, _t) = Run::start("t".into(), vec![Cmd::flatpak(&["update"])]);
         let _ = run.handle(RunEvent::Line("[3/12] Installing foo".into()));
-        assert_eq!(run.step, Some((3, 12)));
+        assert_eq!(run.progress.step(), Some((3, 12)));
     }
 }

@@ -142,7 +142,7 @@ impl State {
             Some(old) => format!("{old}  →  {}", i.new_version),
             None => i.new_version.clone(),
         };
-        let mut name = row![text(&i.name).size(13).color(name_c)].spacing(8).align_y(iced::Alignment::Center);
+        let mut name = row![text(self.name_text(&i.name, 40)).size(13).color(name_c)].spacing(8).align_y(iced::Alignment::Center);
         if i.needs_reboot() { name = name.push(self.badge("reboot", self.col("warning"))); }
         if i.kind == Kind::Flatpak { name = name.push(self.badge("Flatpak", self.col("accent"))); }
         let repo = if i.repo.is_empty() { String::new() } else { i.repo.clone() };

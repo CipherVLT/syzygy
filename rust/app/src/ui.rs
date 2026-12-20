@@ -12,12 +12,29 @@ pub fn ellipsize(s: &str, max: usize) -> String {
     if s.chars().count() <= max { s.to_string() } else { format!("{}…", s.chars().take(max.saturating_sub(1)).collect::<String>().trim_end()) }
 }
 
+/// Windows narrower than this (tiled, half-screen, second monitor) use the short name cap.
+const COMPACT_BELOW: f32 = 1300.0;
+/// Names in compact windows show this many letters, then "…".
+pub const COMPACT_NAME_LETTERS: usize = 17;
+
+/// First `n` characters, then "…" if anything was cut.
+pub fn truncate(s: &str, n: usize) -> String {
+    if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>().trim_end()) }
+}
+
 /// Width of the list area: window minus sidebar, gaps and scrollbar.
 const CHROME_W: f32 = 184.0 + 12.0 + 28.0 + 16.0;
 const MONO_CHAR: f32 = 7.3; // 12 px monospace
 const UI_CHAR: f32 = 7.4; // 13 px proportional, average
 
 impl State {
+    pub fn compact(&self) -> bool { self.win_w < COMPACT_BELOW }
+
+    /// Name text for a row: 17 letters + "…" in compact windows, otherwise as many as fit.
+    pub fn name_text(&self, name: &str, fit: usize) -> String {
+        if self.compact() { truncate(name, COMPACT_NAME_LETTERS.min(fit)) } else { ellipsize(name, fit) }
+    }
+
     pub fn list_width(&self) -> f32 { (self.win_w - CHROME_W).max(300.0) }
 
     /// Below this the size/repo column is dropped so names keep room.
@@ -250,7 +267,7 @@ impl State {
         let action_px = if confirming { 200.0 } else { 100.0 };
         let badge_px = if p.installed && installable { 72.0 } else { 0.0 };
         let name_max = self.name_chars(badge_px, action_px);
-        let mut name = row![text(ellipsize(&p.name, name_max)).size(13).color(name_c).wrapping(iced::widget::text::Wrapping::None)].spacing(8).align_y(iced::Alignment::Center);
+        let mut name = row![text(self.name_text(&p.name, name_max)).size(13).color(name_c).wrapping(iced::widget::text::Wrapping::None)].spacing(8).align_y(iced::Alignment::Center);
         if p.installed && installable { name = name.push(self.badge("installed", self.col("success"))); }
         let version_max = (150.0 / MONO_CHAR) as usize;
         let mut line = row![
@@ -266,8 +283,21 @@ impl State {
             .spacing(12)
             .align_y(iced::Alignment::Center);
 
-        let shortened = p.name.chars().count() > name_max || p.version.chars().count() > version_max;
+        let shortened = p.name.chars().count() > if self.compact() { COMPACT_NAME_LETTERS } else { name_max } || p.version.chars().count() > version_max;
         let body = lock.unwrap_or_else(|| if shortened { format!("{} {}\n{}", p.name, p.version, p.summary).trim().to_string() } else { p.summary.clone() });
         self.tip(self.row_card(line, key), &body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncate_caps_at_n_letters_then_ellipsis() {
+        assert_eq!(truncate("The Honkers Railway Launcher", 17), "The Honkers Railw…");
+        assert_eq!(truncate("ProtonPlus", 17), "ProtonPlus");
+        assert_eq!(truncate("exactly seventeen", 17), "exactly seventeen");
+        assert_eq!(truncate("exactly seventeen!", 17), "exactly seventeen…");
     }
 }

@@ -1,6 +1,9 @@
 # Syzygy
 
 A modern package and system manager for Fedora Linux, written in Rust with [iced](https://iced.rs).
+
+![Syzygy search tab](docs/screenshots/search.png)
+
 Built for [Perihelion Linux](https://github.com/CipherVLT) and works on any recent Fedora.
 
 | Tab | What it does |

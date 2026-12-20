@@ -1,32 +1,22 @@
-.PHONY: install-rust uninstall-rust install run dev dev-run update uninstall clean test
+.PHONY: build run install install-user uninstall test clean
 
-install:
-	./build.sh
+build:
+	cd rust && cargo build --release -p syzygy-app
 
 run:
-	./build.sh --run
+	cd rust && cargo run --release -p syzygy-app
 
-dev:
-	./build.sh --dev
-
-dev-run:
-	./build.sh --dev --run
-
-update:
-	./build.sh --update
-
-uninstall:
-	./build.sh --uninstall
-
-clean:
-	rm -rf .venv dist build *.egg-info src/*.egg-info
-	find . -type d -name __pycache__ -prune -exec rm -rf {} +
-
-test:
-	python3 -m pytest -q
-
-install-rust:
+install:
 	rust/packaging/install.sh
 
-uninstall-rust:
+install-user:
+	rust/packaging/install.sh --user
+
+uninstall:
 	rust/packaging/install.sh --uninstall
+
+test:
+	cd rust && cargo test
+
+clean:
+	cd rust && cargo clean

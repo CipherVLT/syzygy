@@ -1,8 +1,7 @@
 //! Syzygy core (Rust): everything the UI needs that is not drawing.
 //!
-//! Each module is a port of a pure-Python counterpart and is tested against the same cases:
-//! `design` ↔ `syzygy.design`, `desktop_blur` ↔ `syzygy.core.desktop_blur`,
-//! `progress` ↔ `syzygy.core.progress`.
+//! Pure logic with unit tests: command builders, parsers and probes for dnf, Flatpak, fwupd,
+//! kernels, repositories and tweaks, plus design tokens and compositor-blur detection.
 
 pub mod cmd;
 pub mod glob;

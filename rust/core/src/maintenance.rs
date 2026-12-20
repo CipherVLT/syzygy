@@ -1,5 +1,5 @@
 //! Housekeeping actions and dashboard metrics (port of `syzygy.core.maintenance` + the action list
-//! of the Python Maintenance tab). Pure data: the UI decides how to present and confirm them.
+//!). Pure data: the UI decides how to present and confirm them.
 
 use crate::cmd::{dnf_bin, run, Cmd};
 use std::path::{Path, PathBuf};

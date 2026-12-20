@@ -30,7 +30,7 @@ mod tests {
     use super::fnmatch;
 
     #[test]
-    fn matches_like_python() {
+    fn matches_shell_globs() {
         assert!(fnmatch("kernel-*", "kernel-core"));
         assert!(fnmatch("kernel", "kernel") && !fnmatch("kernel", "kernel-core"));
         assert!(fnmatch("*-firmware", "amd-gpu-firmware"));

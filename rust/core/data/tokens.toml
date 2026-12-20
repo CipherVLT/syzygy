@@ -1,6 +1,6 @@
 # Syzygy design tokens – the single source of truth for colours, materials and backdrops.
 #
-# Read by the Python UI (syzygy.design) and, later, by the Rust UI spikes. Keep this file
+# Embedded into the app by core/src/design.rs. Keep this file
 # toolkit-neutral: plain strings, numbers and CSS-style colours only.
 #
 # ── The three appearance axes (independent of each other) ────────────────────────────────

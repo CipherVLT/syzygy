@@ -200,14 +200,9 @@ fn config_file() -> std::path::PathBuf {
     base.join("syzygy/scheme")
 }
 
-/// Settings written by the pre-release builds lived in `syzygy-next/`.
-fn legacy_config_file() -> std::path::PathBuf {
-    config_file().parent().and_then(|d| d.parent()).map(|b| b.join("syzygy-next/scheme")).unwrap_or_default()
-}
-
 fn load_scheme() -> String {
     std::env::var("SYZYGY_SCHEME").ok().filter(|s| s == "light" || s == "dark").unwrap_or_else(|| {
-        match std::fs::read_to_string(config_file()).or_else(|_| std::fs::read_to_string(legacy_config_file())).ok().as_deref().map(str::trim) {
+        match std::fs::read_to_string(config_file()).ok().as_deref().map(str::trim) {
             Some("light") => "light".into(),
             _ => "dark".into(),
         }

@@ -1,8 +1,0 @@
-[package]
-name = "syzygy-spike-common"
-version = "0.0.1"
-edition = "2021"
-publish = false
-
-[dependencies]
-syzygy-core = { path = "../../rust/core" }

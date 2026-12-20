@@ -2,7 +2,7 @@
 
 | Crate | What |
 |-------|------|
-| `core` | Toolkit-neutral logic, ported from the Python `core/` and tested against the same cases: design tokens, compositor-blur detection (mangowm, Hyprland …), progress parsing, and a read-only `dnf5daemon-server` client (`dnf5daemon` feature). |
+| `core` | Toolkit-neutral logic, with unit tests: design tokens, compositor-blur detection (mangowm, Hyprland …), progress parsing, and a read-only `dnf5daemon-server` client (`dnf5daemon` feature). |
 | `app` | The new UI on **iced**, binary `syzygy`. All tabs are ported: Search, Installed, Updates, Flatpak, Maintenance, Repos, Kernels, Devices, FPM and Tweaks. |
 
 ```bash
@@ -31,7 +31,7 @@ rust/packaging/install.sh --uninstall
 ```
 
 Building always runs as you; only copying the finished files into `/usr/local` goes through
-`pkexec`. An existing Python launcher is kept as `syzygy-python`.
+`pkexec`.
 
 **Maintenance → Update Syzygy** compares the installed commit with the newest `main`, asks for
 confirmation, builds the new version as you (`syzygy-self-update build`, needs `cargo`) and installs

@@ -34,10 +34,8 @@ APPS="$DATADIR/applications"; ICONS="$DATADIR/icons/hicolor/scalable/apps"
 
 install_files() {   # $1 = built binary
     install -d "$BINDIR" "$APPS" "$ICONS"
-    # An old Python install owns this name: keep it as a fallback launcher.
     if [[ -f "$BINDIR/syzygy" ]] && grep -q "/opt/syzygy/venv" "$BINDIR/syzygy" 2>/dev/null; then
-        mv -f "$BINDIR/syzygy" "$BINDIR/syzygy-python"
-        echo "   Kept the old Python launcher as syzygy-python"
+        echo "   Replacing the old Python launcher (its files in /opt/syzygy can be deleted)"
     fi
     install -m 755 "$1" "$BINDIR/.syzygy.new" && mv -f "$BINDIR/.syzygy.new" "$BINDIR/syzygy"
     install -m 755 "$HERE/syzygy-self-update" "$BINDIR/syzygy-self-update"
@@ -50,7 +48,6 @@ install_files() {   # $1 = built binary
 
 remove_files() {
     rm -f "$BINDIR/syzygy" "$BINDIR/syzygy-self-update" "$APPS/syzygy.desktop" "$ICONS/syzygy.svg"
-    if [[ -f "$BINDIR/syzygy-python" ]]; then mv -f "$BINDIR/syzygy-python" "$BINDIR/syzygy"; echo "   Restored the Python launcher"; fi
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS" 2>/dev/null || true
 }
 

@@ -1,12 +1,12 @@
-//! Design tokens: Rust port of `syzygy.design`. Output must be byte-identical to the Python
-//! resolver; `tests/golden/tokens_resolved.json` pins that.
+//! Design tokens: Resolved from `data/tokens.toml`;
+//! `tests/golden/tokens_resolved.json` pins the resolved values.
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
 const TOKENS_TOML: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../src/syzygy/design/tokens.toml"
+    "/data/tokens.toml"
 ));
 
 #[derive(Deserialize)]
@@ -181,9 +181,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn matches_python_golden() {
+    fn matches_pinned_golden() {
         let golden: BTreeMap<String, BTreeMap<String, String>> = serde_json::from_str(include_str!(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/golden/tokens_resolved.json")
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/tokens_resolved.json")
         ))
         .expect("golden json");
         assert_eq!(golden.len(), 6);

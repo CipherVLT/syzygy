@@ -84,7 +84,7 @@ pub fn list_repositories() -> Vec<Repo> {
 pub enum FlathubState { #[default] Missing, Disabled, Filtered, Enabled }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Setup { pub rpmfusion_free: bool, pub rpmfusion_nonfree: bool, pub flathub: FlathubState, pub has_flatpak: bool }
+pub struct Setup { pub rpmfusion_free: bool, pub rpmfusion_nonfree: bool, pub flathub: FlathubState, pub has_flatpak: bool, pub has_copr: bool }
 
 pub fn parse_flathub(out: &str) -> FlathubState {
     for line in out.lines() {
@@ -104,8 +104,13 @@ pub fn get_setup() -> Setup {
     let flathub = if has_flatpak {
         parse_flathub(&crate::cmd::run(&["flatpak", "remotes", "--show-disabled", "--columns=name,options"], Duration::from_secs(15)).stdout)
     } else { FlathubState::Missing };
-    Setup { rpmfusion_free: rpm_installed("rpmfusion-free-release"), rpmfusion_nonfree: rpm_installed("rpmfusion-nonfree-release"), flathub, has_flatpak }
+    Setup { rpmfusion_free: rpm_installed("rpmfusion-free-release"), rpmfusion_nonfree: rpm_installed("rpmfusion-nonfree-release"), flathub, has_flatpak, has_copr: copr_plugin_installed() }
 }
+
+/// `dnf copr` ships in dnf5-plugins (dnf5) or dnf-plugins-core (dnf4).
+pub fn copr_plugin_package() -> &'static str { if dnf_bin() == "dnf5" { "dnf5-plugins" } else { "dnf-plugins-core" } }
+pub fn copr_plugin_installed() -> bool { rpm_installed(copr_plugin_package()) }
+pub fn cmd_install_copr_plugin() -> Cmd { Cmd::rpm(&["install", "-y", copr_plugin_package()]) }
 
 pub fn fedora_version() -> String {
     let o = crate::cmd::run(&["rpm", "-E", "%fedora"], Duration::from_secs(5));

@@ -8,6 +8,7 @@ mod flatpak_tab;
 mod icons;
 mod maintenance_tab;
 mod repos_tab;
+mod kernels_tab;
 mod installed;
 mod run;
 mod search;
@@ -106,6 +107,7 @@ pub enum Msg {
     TerraStatus(TerraStatus),
     TerraEnable,
     Repos(repos_tab::ReposMsg),
+    Kernels(kernels_tab::KernelsMsg),
     // search
     SearchInput(String),
     SearchDebounce(u64),
@@ -167,6 +169,7 @@ pub struct State {
     pub flatpak: flatpak_tab::FlatpakState,
     pub maint: maintenance_tab::MaintState,
     pub repos: repos_tab::ReposState,
+    pub kernels: kernels_tab::KernelsState,
 }
 
 // ------------------------------------------------------------------------ settings
@@ -223,6 +226,7 @@ impl State {
             flatpak: Default::default(),
             maint: Default::default(),
             repos: Default::default(),
+            kernels: Default::default(),
         };
         let mut s = s;
         if demo() {
@@ -255,7 +259,7 @@ impl State {
     fn seed_demo(&mut self) {
         use syzygy_core::cmd::Cmd;
         let spec = std::env::var("SYZYGY_DEMO").unwrap_or_default();
-        self.tab = match spec.split(',').next().unwrap_or("") { "installed" => Tab::Installed, "updates" => Tab::Updates, "flatpak" => Tab::Flatpak, "maintenance" => Tab::Maintenance, "repos" => Tab::Repos, _ => Tab::Search };
+        self.tab = match spec.split(',').next().unwrap_or("") { "installed" => Tab::Installed, "updates" => Tab::Updates, "flatpak" => Tab::Flatpak, "maintenance" => Tab::Maintenance, "repos" => Tab::Repos, "kernels" => Tab::Kernels, _ => Tab::Search };
         self.terra = Some(if spec.contains("enabled") { TerraStatus::Enabled } else { TerraStatus::Missing });
         self.search.demo_seed();
         if spec.contains("terra") { self.search.source = SourceFilter::Terra; }
@@ -265,6 +269,7 @@ impl State {
         self.flatpak.demo_seed();
         self.maint.demo_seed();
         self.repos.demo_seed();
+        self.kernels.demo_seed();
         self.row = Some("rpm:lutris-0.5.22-5.fc45.x86_64".into());
         if spec.contains("run") {
             let (mut run, _t) = run::Run::start("Installing Lutris".into(), vec![Cmd::flatpak(&["install", "-y", "flathub", "net.lutris.Lutris"])]);
@@ -300,6 +305,7 @@ impl State {
                     Tab::Flatpak if self.flatpak.needs_load() => self.load_flatpak(),
                     Tab::Maintenance if self.maint.needs_load() => self.load_maintenance(),
                     Tab::Repos if self.repos.needs_load() => self.load_repos(),
+                    Tab::Kernels if self.kernels.needs_load() => self.load_kernels(),
                     _ => Task::none(),
                 };
             }
@@ -327,6 +333,7 @@ impl State {
             Msg::Resized(size) => self.win_w = size.width,
             Msg::SelectRow(k) => self.row = Some(k),
             Msg::Repos(r) => return self.update_repos(r),
+            Msg::Kernels(k) => return self.update_kernels(k),
             Msg::TerraStatus(st) => self.terra = Some(st),
             Msg::TerraEnable => {
                 if let Some(cmd) = self.terra.and_then(terra::cmd_for) {
@@ -380,6 +387,7 @@ impl State {
         if self.flatpak.loaded { tasks.push(self.load_flatpak()); }
         if self.maint.loaded { tasks.push(self.load_maintenance()); }
         if self.repos.loaded { tasks.push(self.load_repos()); }
+        if self.kernels.loaded { tasks.push(self.load_kernels()); }
         if !self.search.query.trim().is_empty() { tasks.push(Task::done(Msg::SearchNow)); }
         Task::batch(tasks)
     }
@@ -447,6 +455,7 @@ impl State {
             Tab::Flatpak => self.flatpak_page(),
             Tab::Maintenance => self.maintenance_page(),
             Tab::Repos => self.repos_page(),
+            Tab::Kernels => self.kernels_page(),
             other => {
                 let name = TABS.iter().find(|t| t.0 == other).map_or("", |t| t.1);
                 container(

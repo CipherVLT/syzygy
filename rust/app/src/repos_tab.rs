@@ -21,6 +21,7 @@ pub enum ReposMsg {
     CoprRemove(String),
     RpmFusion,
     Flathub,
+    InstallCoprPlugin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +54,7 @@ impl ReposState {
             r("rpmfusion-free", "RPM Fusion for Fedora 45 - Free", true), r("google-chrome", "google-chrome", true),
             r("terra-mesa", "Terra 45 Mesa", false), r("terra-nvidia", "Terra 45 NVIDIA", false), r("terra-source", "Terra 45 - Source", false), r("updates-testing", "Fedora 45 - Updates Testing", false),
         ];
-        self.setup = Setup { rpmfusion_free: true, rpmfusion_nonfree: false, flathub: FlathubState::Filtered, has_flatpak: true };
+        self.setup = Setup { rpmfusion_free: true, rpmfusion_nonfree: false, flathub: FlathubState::Filtered, has_flatpak: true, has_copr: true };
         self.loaded = true;
     }
 }
@@ -105,6 +106,7 @@ impl State {
                 let cmd = repos::cmd_rpmfusion(!s.rpmfusion_free, !s.rpmfusion_nonfree, &repos::fedora_version());
                 return self.start_run("Installing RPM Fusion".into(), vec![cmd]);
             }
+            ReposMsg::InstallCoprPlugin => return self.start_run("Installing the COPR plugin".into(), vec![repos::cmd_install_copr_plugin()]),
             ReposMsg::Flathub => return self.start_run("Enabling full Flathub".into(), repos::cmds_flathub()),
         }
         Task::none()
@@ -180,7 +182,7 @@ impl State {
             let key = format!("repo:copr:rm:{slug}");
             let rm: Element<'_, Msg> = if self.confirm.as_deref() == Some(key.as_str()) {
                 row![self.danger_button("Remove COPR", idle.then_some(Msg::Repos(ReposMsg::CoprRemove(slug.clone())))), self.ghost("Cancel", Some(Msg::CancelConfirm), self.col("subtext"))].spacing(6).into()
-            } else { self.ghost("Remove", idle.then_some(Msg::Repos(ReposMsg::CoprRemove(slug.clone()))), self.col("danger")) };
+            } else if !self.repos.setup.has_copr { self.tip(self.ghost("Remove", None, self.col("muted")), "Needs the dnf copr plugin – install it from the box above.") } else { self.ghost("Remove", idle.then_some(Msg::Repos(ReposMsg::CoprRemove(slug.clone()))), self.col("danger")) };
             line = line.push(rm);
         }
         let tipbody = format!("{}\n{}", r.id, r.name);
@@ -193,12 +195,13 @@ impl State {
         let mut opts: Vec<(KindFilter, &str)> = vec![(KindFilter::All, "All")];
         for k in [Kind::Fedora, Kind::Terra, Kind::RpmFusion, Kind::Copr, Kind::ThirdParty] { opts.push((KindFilter::Only(k), k.label())); }
 
-        let copr_msg = if self.confirm.as_deref() == Some("repo:copr:add") { "Confirm: COPR repos are built by community members, not Fedora." } else if s.copr_error { "Use owner/project or @group/project." } else { "" };
+        let copr_msg = if !s.setup.has_copr && s.loaded { "The dnf copr plugin isn't installed – install it to add or remove COPR repos." } else if self.confirm.as_deref() == Some("repo:copr:add") { "Confirm: COPR repos are built by community members, not Fedora." } else if s.copr_error { "Use owner/project or @group/project." } else { "" };
         let add_label = if self.confirm.as_deref() == Some("repo:copr:add") { "Confirm enable" } else { "Enable COPR" };
         let copr = row![
             self.input("Add COPR: owner/project or @group/project", &s.copr_input, |t| Msg::Repos(ReposMsg::CoprInput(t))).width(Length::Fill)
                 .on_submit(Msg::Repos(ReposMsg::CoprAdd)),
-            self.primary(add_label, (idle && !s.copr_input.trim().is_empty()).then_some(Msg::Repos(ReposMsg::CoprAdd))),
+            if s.setup.has_copr || !s.loaded { self.primary(add_label, (idle && !s.copr_input.trim().is_empty()).then_some(Msg::Repos(ReposMsg::CoprAdd))) }
+            else { self.tip(self.primary("Install COPR plugin", idle.then_some(Msg::Repos(ReposMsg::InstallCoprPlugin))), "COPR needs the dnf copr plugin, which isn't installed.") },
         ].spacing(10).align_y(iced::Alignment::Center);
 
         let shown: Vec<&Repo> = s.repos.iter().filter(|r| match s.filter { KindFilter::All => true, KindFilter::Only(k) => r.kind() == k }).collect();

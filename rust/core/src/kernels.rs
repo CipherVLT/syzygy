@@ -120,6 +120,21 @@ fn default_kernel(backend: Option<Backend>) -> Option<String> {
     None
 }
 
+impl Report {
+    /// Record a boot default read later (e.g. with admin rights) and refresh the badges.
+    pub fn apply_default(&mut self, default: String) {
+        for k in &mut self.kernels { k.is_default = is_default_entry(Some(&default), &k.version); }
+        self.default = Some(default);
+    }
+}
+
+/// `grubby --default-kernel` needs root on Fedora; one pkexec prompt reads it.
+pub fn read_default_privileged() -> Option<String> {
+    let o = run(&["pkexec", "grubby", "--default-kernel"], Duration::from_secs(90));
+    let line = o.stdout.lines().map(str::trim).find(|l| !l.is_empty())?.to_string();
+    (o.ok && line.contains("vmlinuz")).then_some(line)
+}
+
 pub fn get_report() -> Report {
     let o = run(&["rpm", "-qa", "kernel*", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}.%{ARCH}\t%{INSTALLTIME:date}\t%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n"], Duration::from_secs(20));
     let running = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim().to_string();
@@ -188,6 +203,14 @@ mod tests {
         let c = cmd_remove(&k[2]);
         assert!(c.pkexec && c.argv.iter().all(|a| !a.contains('*')));
         assert!(c.argv.contains(&"kernel-core-6.9.1-200.fc45.x86_64".to_string()));
+    }
+
+    #[test]
+    fn applying_a_later_default_sets_the_badge() {
+        let mut r = Report { kernels: parse_kernel_packages(RPM, "7.3.10-1.cachyos1.fc45.x86_64", None), ..Default::default() };
+        assert!(r.kernels.iter().all(|k| !k.is_default));
+        r.apply_default("/boot/vmlinuz-6.9.1-200.fc45.x86_64".into());
+        assert_eq!(r.kernels.iter().filter(|k| k.is_default).map(|k| k.version.as_str()).collect::<Vec<_>>(), ["6.9.1-200.fc45.x86_64"]);
     }
 
     #[test]

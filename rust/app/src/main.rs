@@ -9,6 +9,7 @@ mod icons;
 mod maintenance_tab;
 mod repos_tab;
 mod kernels_tab;
+mod tweaks_tab;
 mod installed;
 mod run;
 mod search;
@@ -108,6 +109,7 @@ pub enum Msg {
     TerraEnable,
     Repos(repos_tab::ReposMsg),
     Kernels(kernels_tab::KernelsMsg),
+    Tweaks(tweaks_tab::TweaksMsg),
     // search
     SearchInput(String),
     SearchDebounce(u64),
@@ -170,6 +172,7 @@ pub struct State {
     pub maint: maintenance_tab::MaintState,
     pub repos: repos_tab::ReposState,
     pub kernels: kernels_tab::KernelsState,
+    pub tweaks: tweaks_tab::TweaksState,
 }
 
 // ------------------------------------------------------------------------ settings
@@ -227,6 +230,7 @@ impl State {
             maint: Default::default(),
             repos: Default::default(),
             kernels: Default::default(),
+            tweaks: Default::default(),
         };
         let mut s = s;
         if demo() {
@@ -259,7 +263,7 @@ impl State {
     fn seed_demo(&mut self) {
         use syzygy_core::cmd::Cmd;
         let spec = std::env::var("SYZYGY_DEMO").unwrap_or_default();
-        self.tab = match spec.split(',').next().unwrap_or("") { "installed" => Tab::Installed, "updates" => Tab::Updates, "flatpak" => Tab::Flatpak, "maintenance" => Tab::Maintenance, "repos" => Tab::Repos, "kernels" => Tab::Kernels, _ => Tab::Search };
+        self.tab = match spec.split(',').next().unwrap_or("") { "installed" => Tab::Installed, "updates" => Tab::Updates, "flatpak" => Tab::Flatpak, "maintenance" => Tab::Maintenance, "repos" => Tab::Repos, "kernels" => Tab::Kernels, "tweaks" => Tab::Tweaks, _ => Tab::Search };
         self.terra = Some(if spec.contains("enabled") { TerraStatus::Enabled } else { TerraStatus::Missing });
         self.search.demo_seed();
         if spec.contains("terra") { self.search.source = SourceFilter::Terra; }
@@ -270,6 +274,7 @@ impl State {
         self.maint.demo_seed();
         self.repos.demo_seed();
         self.kernels.demo_seed();
+        self.tweaks.demo_seed();
         self.row = Some("rpm:lutris-0.5.22-5.fc45.x86_64".into());
         if spec.contains("run") {
             let (mut run, _t) = run::Run::start("Installing Lutris".into(), vec![Cmd::flatpak(&["install", "-y", "flathub", "net.lutris.Lutris"])]);
@@ -306,6 +311,7 @@ impl State {
                     Tab::Maintenance if self.maint.needs_load() => self.load_maintenance(),
                     Tab::Repos if self.repos.needs_load() => self.load_repos(),
                     Tab::Kernels if self.kernels.needs_load() => self.load_kernels(),
+                    Tab::Tweaks if self.tweaks.needs_load() => self.load_tweaks(),
                     _ => Task::none(),
                 };
             }
@@ -334,6 +340,7 @@ impl State {
             Msg::SelectRow(k) => self.row = Some(k),
             Msg::Repos(r) => return self.update_repos(r),
             Msg::Kernels(k) => return self.update_kernels(k),
+            Msg::Tweaks(t) => return self.update_tweaks(t),
             Msg::TerraStatus(st) => self.terra = Some(st),
             Msg::TerraEnable => {
                 if let Some(cmd) = self.terra.and_then(terra::cmd_for) {
@@ -388,6 +395,7 @@ impl State {
         if self.maint.loaded { tasks.push(self.load_maintenance()); }
         if self.repos.loaded { tasks.push(self.load_repos()); }
         if self.kernels.loaded { tasks.push(self.load_kernels()); }
+        if self.tweaks.loaded { tasks.push(self.load_tweaks()); }
         if !self.search.query.trim().is_empty() { tasks.push(Task::done(Msg::SearchNow)); }
         Task::batch(tasks)
     }
@@ -456,6 +464,7 @@ impl State {
             Tab::Maintenance => self.maintenance_page(),
             Tab::Repos => self.repos_page(),
             Tab::Kernels => self.kernels_page(),
+            Tab::Tweaks => self.tweaks_page(),
             other => {
                 let name = TABS.iter().find(|t| t.0 == other).map_or("", |t| t.1);
                 container(

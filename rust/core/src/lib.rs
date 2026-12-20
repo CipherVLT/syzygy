@@ -16,6 +16,7 @@ pub mod installed;
 pub mod kernels;
 pub mod maintenance;
 pub mod repos;
+pub mod tweaks;
 pub mod models;
 pub mod progress;
 pub mod search;

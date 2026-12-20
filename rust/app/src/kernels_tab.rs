@@ -15,13 +15,17 @@ pub enum KernelsMsg {
     SetDefault(String),
     Remove(String),
     InstallLatest,
+    CheckDefault,
+    DefaultRead(Option<String>),
 }
 
 #[derive(Default)]
 pub struct KernelsState {
     pub loaded: bool,
     loading: bool,
+    checking: bool,
     report: Report,
+    default_failed: bool,
 }
 
 impl KernelsState {
@@ -50,9 +54,17 @@ impl State {
 
     pub fn update_kernels(&mut self, msg: KernelsMsg) -> Task<Msg> {
         match msg {
-            KernelsMsg::Loaded(r) => { self.kernels.report = r; self.kernels.loaded = true; self.kernels.loading = false; }
+            KernelsMsg::Loaded(r) => { self.kernels.default_failed = false; self.kernels.report = r; self.kernels.loaded = true; self.kernels.loading = false; }
             KernelsMsg::Reload => return self.load_kernels(),
+            KernelsMsg::DefaultRead(d) => {
+                self.kernels.checking = false;
+                match d { Some(d) => { self.kernels.report.apply_default(d); self.kernels.default_failed = false; } None => self.kernels.default_failed = true }
+            }
             _ if self.running() => {}
+            KernelsMsg::CheckDefault => {
+                self.kernels.checking = true;
+                return Task::perform(async { tokio::task::spawn_blocking(kernels::read_default_privileged).await.unwrap_or(None) }, |d| Msg::Kernels(KernelsMsg::DefaultRead(d)));
+            }
             KernelsMsg::InstallLatest => return self.start_run("Installing the latest kernel".into(), vec![kernels::cmd_install_latest()]),
             KernelsMsg::SetDefault(v) => {
                 let Some(e) = self.kernels.report.kernels.iter().find(|e| e.version == v) else { return Task::none() };
@@ -124,12 +136,16 @@ impl State {
         let r = &s.report;
         let idle = !self.running();
         let mut controls = row![Space::new().width(Length::Fill), self.chip(Icon::Refresh, "Reload", Msg::Kernels(KernelsMsg::Reload))].spacing(10).align_y(iced::Alignment::Center);
+        if r.backend.is_some() && r.default.is_none() {
+            let label = if s.checking { "Checking…" } else { "Check default" };
+            controls = controls.push(self.tip(self.ghost(label, (idle && !s.checking).then_some(Msg::Kernels(KernelsMsg::CheckDefault)), self.col("subtext")), "Asks for your password once to read which kernel boots by default"));
+        }
         controls = controls.push(self.primary("Install latest kernel", idle.then_some(Msg::Kernels(KernelsMsg::InstallLatest))));
 
         let status = if s.loading && !s.loaded { "Reading installed kernels…".to_string() } else {
             let mut p = vec![format!("Running {}", r.running), format!("{} installed", r.kernels.len()), format!("DNF keeps the newest {}", r.installonly_limit)];
             p.push(match r.backend { Some(b) => format!("boot default via {}", b.label()), None => "install grubby to change the boot default".into() });
-            if r.backend.is_some() && r.default.is_none() { p.push("current default can't be read without admin rights, so no Default badge".into()); }
+            if r.backend.is_some() && r.default.is_none() { p.push(if s.default_failed { "couldn't read the default (password dismissed or grubby failed)".into() } else { "default needs admin rights – use Check default".to_string() }); }
             p.join("  ·  ")
         };
 

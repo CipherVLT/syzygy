@@ -12,7 +12,25 @@ pub fn ellipsize(s: &str, max: usize) -> String {
     if s.chars().count() <= max { s.to_string() } else { format!("{}…", s.chars().take(max.saturating_sub(1)).collect::<String>().trim_end()) }
 }
 
+/// Width of the list area: window minus sidebar, gaps and scrollbar.
+const CHROME_W: f32 = 184.0 + 12.0 + 28.0 + 16.0;
+const MONO_CHAR: f32 = 7.3; // 12 px monospace
+const UI_CHAR: f32 = 7.4; // 13 px proportional, average
+
 impl State {
+    pub fn list_width(&self) -> f32 { (self.win_w - CHROME_W).max(300.0) }
+
+    /// Below this the size/repo column is dropped so names keep room.
+    pub fn show_extra_col(&self) -> bool { self.list_width() >= 720.0 }
+
+    /// How many characters the name may use after the fixed columns are taken out.
+    pub fn name_chars(&self, badge_px: f32, action_px: f32) -> usize {
+        let version = 150.0;
+        let extra = if self.show_extra_col() { 150.0 + 12.0 } else { 0.0 };
+        let fixed = version + 70.0 + action_px + extra + 12.0 * 3.0 + 24.0 + badge_px;
+        (((self.list_width() - fixed) / UI_CHAR).floor() as usize).clamp(8, 60)
+    }
+
     pub fn header(&self) -> Element<'_, Msg> {
         let title = TABS.iter().find(|t| t.0 == self.tab).map_or("", |t| t.1);
         let glyph = if self.eff.dark() { Icon::Moon } else { Icon::Sun };
@@ -228,19 +246,27 @@ impl State {
             text("").into()
         };
 
-        let mut name = row![text(ellipsize(&p.name, 30)).size(13).color(name_c).wrapping(iced::widget::text::Wrapping::None)].spacing(8).align_y(iced::Alignment::Center);
+        let confirming = self.confirm.as_deref() == Some(key.as_str());
+        let action_px = if confirming { 200.0 } else { 100.0 };
+        let badge_px = if p.installed && installable { 72.0 } else { 0.0 };
+        let name_max = self.name_chars(badge_px, action_px);
+        let mut name = row![text(ellipsize(&p.name, name_max)).size(13).color(name_c).wrapping(iced::widget::text::Wrapping::None)].spacing(8).align_y(iced::Alignment::Center);
         if p.installed && installable { name = name.push(self.badge("installed", self.col("success"))); }
-        let line = row![
-            container(name).width(Length::FillPortion(5)),
-            text(ellipsize(&p.version, 24)).size(12).font(iced::Font::MONOSPACE).color(sub_c).width(Length::FillPortion(3)).wrapping(iced::widget::text::Wrapping::None),
+        let version_max = (150.0 / MONO_CHAR) as usize;
+        let mut line = row![
+            container(name).width(Length::Fill).clip(true),
+            container(text(ellipsize(&p.version, version_max)).size(12).font(iced::Font::MONOSPACE).color(sub_c).wrapping(iced::widget::text::Wrapping::None)).width(150).clip(true),
             container(self.badge(p.source.label(), src_tint)).width(70),
-            text(p.size.clone().unwrap_or_else(|| p.repo.clone())).size(11).color(muted).width(Length::FillPortion(2)),
-            container(action).width(176).align_x(iced::alignment::Horizontal::Right),
-        ]
-        .spacing(12)
-        .align_y(iced::Alignment::Center);
+        ];
+        if self.show_extra_col() {
+            line = line.push(container(text(p.size.clone().unwrap_or_else(|| p.repo.clone())).size(11).color(muted).wrapping(iced::widget::text::Wrapping::None)).width(150).clip(true));
+        }
+        let line = line
+            .push(container(action).width(action_px).align_x(iced::alignment::Horizontal::Right))
+            .spacing(12)
+            .align_y(iced::Alignment::Center);
 
-        let shortened = p.name.chars().count() > 30 || p.version.chars().count() > 24;
+        let shortened = p.name.chars().count() > name_max || p.version.chars().count() > version_max;
         let body = lock.unwrap_or_else(|| if shortened { format!("{} {}\n{}", p.name, p.version, p.summary).trim().to_string() } else { p.summary.clone() });
         self.tip(self.row_card(line, key), &body)
     }

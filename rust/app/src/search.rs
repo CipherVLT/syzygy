@@ -44,6 +44,7 @@ impl SearchState {
             p
         };
         self.results = vec![
+            mk("adwaita-icon-theme-legacy", "46.2-12.fc45.x86_64.long", Source::Dnf, "fedora", true, "x"),
             mk("lutris", "0.5.22-5.fc45", Source::Dnf, "fedora", true, "Install and play any video game easily"),
             mk("Lutris", "0.5.23", Source::Flatpak, "flathub", false, "Open Gaming Platform"),
             mk("lutris-gtk", "0.5.23-1.fc45", Source::Terra, "terra", false, "Lutris from Terra"),

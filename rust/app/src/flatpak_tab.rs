@@ -30,7 +30,7 @@ impl FlatpakState {
     pub fn demo_seed(&mut self) {
         use syzygy_core::models::Source;
         for (n, id, v, size, inst) in [("2009scape", "org._2009scape.Launcher", "1.8.1", "182.4 MB", "system"), ("ProtonPlus", "com.vysp3r.ProtonPlus", "0.6.10", "52.3 MB", "system"),
-            ("The Honkers Railway Launcher", "moe.launcher.the-honkers-railway-launcher", "1.15.3", "94.0 MB", "system"), ("Space Cadet Pinball", "io.github.k4zmu2a.spacecadetpinball", "2.1.0", "4.8 MB", "user")] {
+            ("The Honkers Railway Launcher", "moe.launcher.the-honkers-railway-launcher", "1.15.3", "94.0 MB", "system"), ("The Honkers Railway Launcher Deluxe Edition", "moe.x.y", "1.15.3", "94.0 MB", "system"), ("Space Cadet Pinball", "io.github.k4zmu2a.spacecadetpinball", "2.1.0", "4.8 MB", "user")] {
             let mut p = Package::new(n, v, Source::Flatpak);
             p.installed = true; p.app_id = Some(id.into()); p.branch = Some("stable".into()); p.arch = "x86_64".into();
             p.size = Some(format!("{size} · flathub")); p.installation = inst.into();

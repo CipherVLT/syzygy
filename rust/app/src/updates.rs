@@ -151,8 +151,8 @@ impl State {
                 let k = i.key();
                 move |on| Msg::UpdatesToggle(k.clone(), on)
             }),
-            iced::widget::container(name).width(Length::FillPortion(3)),
-            text(versions).size(12).font(iced::Font::MONOSPACE).color(sub_c).width(Length::FillPortion(4)),
+            iced::widget::container(name).width(Length::FillPortion(3)).clip(true),
+            iced::widget::container(text(crate::ui::ellipsize(&versions, ((self.list_width() * 0.4) / 7.3) as usize).to_string()).size(12).font(iced::Font::MONOSPACE).color(sub_c).wrapping(iced::widget::text::Wrapping::None)).width(Length::FillPortion(4)).clip(true),
             text(repo).size(11).color(muted).width(Length::FillPortion(2)),
             text(if i.size > 0 { human(i.size) } else { String::new() }).size(11).color(muted).width(72).align_x(iced::alignment::Horizontal::Right),
         ]

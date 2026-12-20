@@ -29,7 +29,7 @@ fn main() -> iced::Result {
     iced::application(State::boot, State::update, State::view)
         .title("Syzygy")
         .window(iced::window::Settings {
-            size: iced::Size::new(1180.0, 760.0),
+            size: iced::Size::new(demo_width(), 760.0),
             transparent: !demo(), // glass is always on; see module docs
             platform_specific: iced::window::settings::PlatformSpecific {
                 application_id: "syzygy".into(),
@@ -49,6 +49,10 @@ fn main() -> iced::Result {
 
 /// Developer-only (debug builds): `SYZYGY_DEMO=search|installed|updates[,run]` fills the UI with
 /// sample data so screenshots can be taken on a machine without dnf or a compositor.
+fn demo_width() -> f32 {
+    if demo() { std::env::var("SYZYGY_WIDTH").ok().and_then(|w| w.parse().ok()).unwrap_or(1180.0) } else { 1180.0 }
+}
+
 fn demo() -> bool {
     cfg!(debug_assertions) && std::env::var("SYZYGY_DEMO").is_ok()
 }
@@ -92,6 +96,7 @@ pub enum Msg {
     Run(run::RunEvent),
     DismissRun,
     Tick(Instant),
+    Resized(iced::Size),
     /// Install / remove etc. from a package row (remove needs a second click to confirm).
     Act(Package, Action),
     CancelConfirm,
@@ -140,6 +145,8 @@ pub struct State {
     /// Row last clicked (highlighted).
     pub row: Option<String>,
     pub terra: Option<TerraStatus>,
+    /// Window width, used to budget how many characters each row column can show.
+    pub win_w: f32,
     pub search: search::SearchState,
     pub installed: installed::InstalledState,
     pub updates: updates::UpdatesState,
@@ -190,6 +197,7 @@ impl State {
             confirm: None,
             row: None,
             terra: None,
+            win_w: demo_width(),
             search: Default::default(),
             installed: Default::default(),
             updates: Default::default(),
@@ -290,6 +298,7 @@ impl State {
                 }
             }
             Msg::CancelConfirm => self.confirm = None,
+            Msg::Resized(size) => self.win_w = size.width,
             Msg::SelectRow(k) => self.row = Some(k),
             Msg::TerraStatus(st) => self.terra = Some(st),
             Msg::TerraEnable => {
@@ -355,10 +364,11 @@ impl State {
     }
 
     fn subscription(&self) -> Subscription<Msg> {
+        let resize = iced::window::resize_events().map(|(_, size)| Msg::Resized(size));
         if self.running() {
-            time::every(Duration::from_millis(33)).map(Msg::Tick)
+            Subscription::batch([resize, time::every(Duration::from_millis(33)).map(Msg::Tick)])
         } else {
-            Subscription::none()
+            resize
         }
     }
 }

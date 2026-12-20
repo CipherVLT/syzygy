@@ -71,6 +71,10 @@ impl State {
             Msg::SearchStatus(s) => self.search.status = s,
             Msg::SearchDone(id, source, packages) if id == self.search.request => {
                 self.search.pending = self.search.pending.saturating_sub(1);
+                // A Terra package in the results proves the repo is active, whatever detection said.
+                if packages.iter().any(|p| p.source == syzygy_core::models::Source::Terra) {
+                    self.terra = Some(TerraStatus::Enabled);
+                }
                 self.search.results.retain(|p| (p.source == syzygy_core::models::Source::Flatpak) != (source == "flatpak"));
                 self.search.results.extend(packages);
                 let q = self.search.searched.clone();

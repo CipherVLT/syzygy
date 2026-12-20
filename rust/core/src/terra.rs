@@ -36,9 +36,33 @@ pub fn status_from_repo_text(text: &str) -> TerraStatus {
     match (found, enabled_any) { (false, _) => TerraStatus::Missing, (true, true) => TerraStatus::Enabled, (true, false) => TerraStatus::Disabled }
 }
 
+/// `dnf repolist --all` rows look like `terra  Terra 45  enabled` (id first, status last).
+pub fn status_from_repolist(output: &str) -> TerraStatus {
+    let (mut found, mut enabled) = (false, false);
+    for line in output.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        let (Some(id), Some(state)) = (f.first(), f.last()) else { continue };
+        if *id == "terra" && (*state == "enabled" || *state == "disabled") {
+            found = true;
+            enabled |= *state == "enabled";
+        }
+    }
+    match (found, enabled) { (false, _) => TerraStatus::Missing, (true, true) => TerraStatus::Enabled, (true, false) => TerraStatus::Disabled }
+}
+
+/// Ask dnf itself (it knows every repo directory, including distro-shipped ones), then fall back
+/// to reading `.repo` files.
 pub fn status() -> TerraStatus {
+    let o = crate::cmd::run(&[dnf_bin(), "repolist", "--all"], std::time::Duration::from_secs(40));
+    match status_from_repolist(&o.stdout) {
+        TerraStatus::Missing => status_from_files(),
+        known => known,
+    }
+}
+
+pub fn status_from_files() -> TerraStatus {
     let mut best = TerraStatus::Missing;
-    for dir in ["/etc/yum.repos.d", "/etc/distro.repos.d"] {
+    for dir in ["/etc/yum.repos.d", "/etc/distro.repos.d", "/usr/share/dnf5/repos.d"] {
         let Ok(rd) = std::fs::read_dir(dir) else { continue };
         for f in rd.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "repo")) {
             match std::fs::read_to_string(f).map(|t| status_from_repo_text(&t)) {
@@ -51,12 +75,13 @@ pub fn status() -> TerraStatus {
     best
 }
 
-/// The official bootstrap: install `terra-release` straight from Terra's URL. `--nogpgcheck`
+/// The official bootstrap, under a temporary repo id (`terra-bootstrap`) so it can never collide
+/// with a `terra` repo that is already configured: install `terra-release` straight from Terra's URL. `--nogpgcheck`
 /// applies only to that one bootstrap package, which then installs Terra's signing key and a
 /// `terra.repo`; every later package is signature-checked. `$releasever` is expanded by dnf,
 /// not by a shell (the command is never run through one).
 pub fn cmd_enable() -> Cmd {
-    Cmd::rpm(&["install", "-y", "--nogpgcheck", "--repofrompath", "terra,https://repos.fyralabs.com/terra$releasever", "terra-release"])
+    Cmd::rpm(&["install", "-y", "--nogpgcheck", "--repofrompath", "terra-bootstrap,https://repos.fyralabs.com/terra$releasever", "terra-release"])
 }
 
 /// Re-enable an existing but disabled `terra` repo (dnf5 and dnf4 spell this differently).
@@ -93,9 +118,18 @@ mod tests {
     }
 
     #[test]
+    fn repolist_status() {
+        let out = "repo id            repo name        status\nfedora             Fedora 45        enabled\nterra              Terra 45         enabled\nterra-mesa         Terra Mesa       disabled\n";
+        assert_eq!(status_from_repolist(out), TerraStatus::Enabled);
+        assert_eq!(status_from_repolist("terra  Terra  disabled\n"), TerraStatus::Disabled);
+        assert_eq!(status_from_repolist("fedora Fedora enabled\nterra-mesa x enabled\n"), TerraStatus::Missing);
+        assert_eq!(status_from_repolist(""), TerraStatus::Missing);
+    }
+
+    #[test]
     fn enable_command_is_pkexec_and_not_shell_expanded() {
         let c = cmd_enable();
-        assert!(c.pkexec && c.argv.iter().any(|a| a.ends_with("terra$releasever")));
+        assert!(c.pkexec && c.argv.iter().any(|a| a.starts_with("terra-bootstrap,") && a.ends_with("terra$releasever")));
         assert!(c.argv.contains(&"terra-release".to_string()));
         assert!(!c.argv.iter().any(|a| a.contains("nvidia") || a.contains("mesa")));
         assert!(cmd_for(TerraStatus::Enabled).is_none());

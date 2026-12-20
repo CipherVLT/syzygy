@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use iced::widget::{checkbox, column, row, scrollable, text};
 use iced::{Element, Length, Task};
+use syzygy_core::initramfs::{cmd_regenerate_all, is_kernel_package};
 use syzygy_core::updates::{check_all, commands, Change, Kind, Preview, UpdateItem};
 
 use crate::icons::Icon;
@@ -20,13 +21,15 @@ pub struct UpdatesState {
     pub warning: Option<String>,
     pub preview: Option<Preview>,
     pub show_raw: bool,
+    /// The run in progress installs/upgrades a kernel (offer an initramfs rebuild afterwards).
+    pub kernel_in_run: bool,
     started: Option<std::time::Instant>,
     pub took: Option<std::time::Duration>,
 }
 
 impl Default for UpdatesState {
     fn default() -> Self {
-        Self { load: Load::Loading, items: vec![], selected: HashSet::new(), filter: String::new(), warning: None, preview: None, show_raw: false, started: None, took: None }
+        Self { load: Load::Loading, items: vec![], selected: HashSet::new(), filter: String::new(), warning: None, preview: None, show_raw: false, kernel_in_run: false, started: None, took: None }
     }
 }
 
@@ -69,6 +72,16 @@ impl State {
                 );
             }
             Msg::UpdatesRaw => self.updates.show_raw = !self.updates.show_raw,
+            Msg::InitramfsDismiss => {
+                self.initramfs_pending = false;
+                syzygy_core::initramfs::set_pending(false);
+            }
+            Msg::InitramfsRegen if !self.running() => {
+                self.regen_running = true;
+                let task = self.start_run("Rebuilding the initramfs for all kernels".into(), vec![cmd_regenerate_all()]);
+                if !self.running() { self.regen_running = false; }
+                return task;
+            }
             Msg::UpdatesLoaded(items, preview, err) => {
                 let u = &mut self.updates;
                 u.took = u.started.map(|s| s.elapsed());
@@ -89,6 +102,9 @@ impl State {
                 let all = u.selected.is_empty();
                 let chosen: Vec<UpdateItem> = u.items.iter().filter(|i| i.change == Change::Upgrade && (all || u.selected.contains(&i.key()))).cloned().collect();
                 let title = if all { "Updating all packages".to_string() } else { format!("Updating {} packages", chosen.len()) };
+                let kernel = u.items.iter().any(|i| i.kind == Kind::Rpm && is_kernel_package(&i.name)
+                    && (all || i.change == Change::Install || u.selected.contains(&i.key())));
+                self.updates.kernel_in_run = kernel;
                 return self.start_run(title, commands(&chosen, all));
             }
             _ => {}
@@ -163,6 +179,21 @@ impl State {
         };
         let _ = muted;
         let mut page = column![toolbar].spacing(10).height(Length::Fill);
+        if self.initramfs_pending && self.has_dracut {
+            let line = row![
+                column![
+                    text("Kernel installed – rebuild the initramfs, then reboot").size(13).color(self.col("text")),
+                    text("Recommended: rebuilds the boot image for every installed kernel (dracut --regenerate-all). Takes a minute; asks for your password.").size(12).color(self.col("muted")),
+                ].spacing(2).width(Length::Fill),
+                self.primary("Regenerate initramfs", (!self.running()).then_some(Msg::InitramfsRegen)),
+                self.ghost("Dismiss", Some(Msg::InitramfsDismiss), self.col("subtext")),
+            ].spacing(10).align_y(iced::Alignment::Center);
+            page = page.push(self.card(line));
+        } else if matches!(u.load, Load::Ready) && u.items.iter().any(|i| i.kind == Kind::Rpm && is_kernel_package(&i.name)) {
+            page = page.push(self.card(
+                text("Includes a kernel update – a reboot is required. After it installs you'll be offered an initramfs rebuild.").size(12).color(self.col("warning")),
+            ));
+        }
         if u.show_raw {
             let raw = u.preview.as_ref().map(|p| p.raw.clone()).unwrap_or_else(|| match &u.load { Load::Failed(e) => e.clone(), _ => "No dnf output yet.".into() });
             let (bg, fg) = (self.col("terminal_bg"), self.col("terminal_text"));
@@ -221,11 +252,16 @@ impl State {
             .push(text(if i.size > 0 { human(i.size) } else { String::new() }).size(11).color(muted).width(72).align_x(iced::alignment::Horizontal::Right))
             .spacing(12)
             .align_y(iced::Alignment::Center);
-        let tip = match i.change {
-            Change::Install => format!("{} is installed because an upgrade needs it", i.name),
-            Change::Remove => format!("{} would be removed by this upgrade", i.name),
+        let what = match i.change {
+            Change::Install => "installed because an upgrade needs it".to_string(),
+            Change::Remove => "would be removed by this upgrade".to_string(),
             Change::Upgrade => i.summary.clone(),
         };
+        let vers = match i.old_version.as_ref().filter(|o| !o.is_empty()) {
+            Some(old) => format!("{old} → {}", i.new_version),
+            None => i.new_version.clone(),
+        };
+        let tip = format!("{}  {vers}\n{}{}", i.name, if i.repo.is_empty() { String::new() } else { format!("{}\n", i.repo) }, what).trim().to_string();
         self.tip(self.row_card(line, i.key()), &tip)
     }
 }

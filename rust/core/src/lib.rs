@@ -6,6 +6,7 @@
 
 pub mod cmd;
 pub mod glob;
+pub mod initramfs;
 pub mod design;
 pub mod desktop_blur;
 #[cfg(feature = "dnf5daemon")]

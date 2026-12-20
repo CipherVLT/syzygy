@@ -122,6 +122,8 @@ pub enum Msg {
     UpdatesRefresh,
     UpdatesLoaded(Vec<UpdateItem>, Option<syzygy_core::updates::Preview>, Option<String>),
     UpdatesRaw,
+    InitramfsRegen,
+    InitramfsDismiss,
     UpdatesToggle(String, bool),
     UpdatesSelectAll(bool),
     UpdatesRun,
@@ -146,6 +148,10 @@ pub struct State {
     /// Row last clicked (highlighted).
     pub row: Option<String>,
     pub terra: Option<TerraStatus>,
+    /// A kernel was installed and the initramfs hasn't been rebuilt yet (survives restarts).
+    pub initramfs_pending: bool,
+    pub has_dracut: bool,
+    pub regen_running: bool,
     /// Window width, used to budget how many characters each row column can show.
     pub win_w: f32,
     pub search: search::SearchState,
@@ -198,6 +204,9 @@ impl State {
             confirm: None,
             row: None,
             terra: None,
+            initramfs_pending: syzygy_core::initramfs::pending(),
+            has_dracut: syzygy_core::initramfs::dracut_available(),
+            regen_running: false,
             win_w: demo_width(),
             search: Default::default(),
             installed: Default::default(),
@@ -241,6 +250,7 @@ impl State {
         if spec.contains("terra") { self.search.source = SourceFilter::Terra; }
         self.installed.demo_seed();
         self.updates.demo_seed();
+        if spec.contains("kernel") { self.initramfs_pending = true; self.has_dracut = true; }
         self.flatpak.demo_seed();
         self.row = Some("rpm:lutris-0.5.22-5.fc45.x86_64".into());
         if spec.contains("run") {
@@ -312,7 +322,21 @@ impl State {
                     Some(r) => r.handle(ev),
                     None => (Task::none(), false),
                 };
+                if self.run.as_ref().is_some_and(|r| matches!(r.outcome, Some(Err(_)))) {
+                    self.updates.kernel_in_run = false;
+                    self.regen_running = false;
+                }
                 if finished_ok {
+                    if self.updates.kernel_in_run {
+                        self.updates.kernel_in_run = false;
+                        self.initramfs_pending = true;
+                        syzygy_core::initramfs::set_pending(true);
+                    }
+                    if self.regen_running {
+                        self.regen_running = false;
+                        self.initramfs_pending = false;
+                        syzygy_core::initramfs::set_pending(false);
+                    }
                     syzygy_core::search::invalidate_caches();
                     self.updates.selected.clear();
                     return Task::batch([task, self.reload_after_change()]);
@@ -325,7 +349,7 @@ impl State {
             Msg::InstalledLoaded(_) | Msg::InstalledFilter(_) | Msg::InstalledSource(_)
             | Msg::InstalledUserOnly(_) | Msg::InstalledMore | Msg::InstalledReload => return self.update_installed(msg),
             Msg::UpdatesFilter(_) | Msg::UpdatesRefresh | Msg::UpdatesLoaded(..) | Msg::UpdatesRaw | Msg::UpdatesToggle(..)
-            | Msg::UpdatesSelectAll(_) | Msg::UpdatesRun => return self.update_updates(msg),
+            | Msg::UpdatesSelectAll(_) | Msg::UpdatesRun | Msg::InitramfsRegen | Msg::InitramfsDismiss => return self.update_updates(msg),
             Msg::FlatpakLoaded(_) | Msg::FlatpakFilter(_) | Msg::FlatpakReload | Msg::FlatpakUpdateAll
             | Msg::FlatpakRepair => return self.update_flatpak(msg),
         }

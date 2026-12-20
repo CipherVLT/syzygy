@@ -1,5 +1,5 @@
 //! Kernels tab: installed kernels with Running / Default / flavor badges, set boot default,
-//! exact-package removal (never the running kernel), install latest, and initramfs rebuild.
+//! exact-package removal (never the running kernel), install latest, (the initramfs rebuild lives in Updates and Maintenance).
 
 use iced::widget::{column, row, scrollable, text, Space};
 use iced::{Element, Length, Task};
@@ -124,23 +124,16 @@ impl State {
         let r = &s.report;
         let idle = !self.running();
         let mut controls = row![Space::new().width(Length::Fill), self.chip(Icon::Refresh, "Reload", Msg::Kernels(KernelsMsg::Reload))].spacing(10).align_y(iced::Alignment::Center);
-        if self.has_dracut {
-            controls = controls.push(self.ghost("Regenerate initramfs", (idle && !self.regen_running).then_some(Msg::InitramfsRegen), self.col("subtext")));
-        }
         controls = controls.push(self.primary("Install latest kernel", idle.then_some(Msg::Kernels(KernelsMsg::InstallLatest))));
 
         let status = if s.loading && !s.loaded { "Reading installed kernels…".to_string() } else {
             let mut p = vec![format!("Running {}", r.running), format!("{} installed", r.kernels.len()), format!("DNF keeps the newest {}", r.installonly_limit)];
             p.push(match r.backend { Some(b) => format!("boot default via {}", b.label()), None => "install grubby to change the boot default".into() });
-            if r.backend.is_some() && r.default.is_none() { p.push("current default can't be read without admin rights".into()); }
+            if r.backend.is_some() && r.default.is_none() { p.push("current default can't be read without admin rights, so no Default badge".into()); }
             p.join("  ·  ")
         };
-        let status = if self.compact() { crate::ui::ellipsize(&status, 90) } else { status };
 
         let mut list = column![].spacing(6);
-        if self.initramfs_pending {
-            list = list.push(self.card(text("A kernel was installed recently – rebuild the initramfs, then reboot.").size(12).color(self.col("warning"))));
-        }
         for (i, e) in r.kernels.iter().enumerate() { list = list.push(self.kernel_card(e, i == 0)); }
         if s.loaded && r.kernels.is_empty() {
             list = list.push(text("rpm reported no kernel-core packages – is this a container?").size(13).color(self.col("subtext")));

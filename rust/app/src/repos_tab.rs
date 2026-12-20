@@ -193,7 +193,10 @@ impl State {
         let s = &self.repos;
         let idle = !self.running();
         let mut opts: Vec<(KindFilter, &str)> = vec![(KindFilter::All, "All")];
-        for k in [Kind::Fedora, Kind::Terra, Kind::RpmFusion, Kind::Copr, Kind::ThirdParty] { opts.push((KindFilter::Only(k), k.label())); }
+        // Only offer kinds that actually exist on this system (e.g. no empty "Third-party" bucket).
+        for k in [Kind::Fedora, Kind::Terra, Kind::RpmFusion, Kind::Copr, Kind::ThirdParty] {
+            if s.repos.iter().any(|r| r.kind() == k) { opts.push((KindFilter::Only(k), k.label())); }
+        }
 
         let copr_msg = if !s.setup.has_copr && s.loaded { "The dnf copr plugin isn't installed – install it to add or remove COPR repos." } else if self.confirm.as_deref() == Some("repo:copr:add") { "Confirm: COPR repos are built by community members, not Fedora." } else if s.copr_error { "Use owner/project or @group/project." } else { "" };
         let add_label = if self.confirm.as_deref() == Some("repo:copr:add") { "Confirm enable" } else { "Enable COPR" };

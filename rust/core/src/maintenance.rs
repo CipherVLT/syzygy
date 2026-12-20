@@ -53,9 +53,9 @@ pub const ACTIONS: [Action; 9] = [
         confirm: Some("Regenerate /boot/grub2/grub.cfg with grub2-mkconfig?") },
     Action { key: Key::Journal, title: "Trim system journal", button: "Vacuum", category: Category::Logs, danger: false,
         description: "Delete journal entries older than two weeks.", confirm: None },
-    Action { key: Key::FlatpakUnused, title: "Remove unused Flatpak runtimes", button: "Clean up", category: Category::Flatpak, danger: false,
-        description: "Uninstall runtimes and extensions that no installed app uses any more. Runtimes your apps need are kept.",
-        confirm: Some("Only runtimes no installed app depends on are removed. Continue?") },
+    Action { key: Key::FlatpakUnused, title: "Remove unused Flatpak runtimes", button: "Preview & clean up", category: Category::Flatpak, danger: false,
+        description: "Uninstall runtimes and extensions that no installed app uses any more. You see the exact list first; runtimes your apps need are kept.",
+        confirm: Some("Review the list in the output below. Flatpak removes only what no installed app depends on. Remove those?") },
     Action { key: Key::FlatpakRepair, title: "Repair Flatpak installation", button: "Repair", category: Category::Flatpak, danger: false,
         description: "Verify the system Flatpak installation and re-download damaged objects.",
         confirm: Some("This can take a while on large installations. Repair now?") },
@@ -79,9 +79,31 @@ pub fn command(key: Key) -> Cmd {
 /// Read-only dry run shown before a destructive action (no root needed).
 pub fn preview(key: Key) -> Option<Cmd> {
     match key {
-        Key::Autoremove => Some(Cmd::user(&[dnf_bin(), "autoremove", "--assumeno"])),
+        Key::Autoremove => Some(lenient(&[dnf_bin(), "autoremove", "--assumeno"])),
+        // `--assumeno` answers the "Proceed?" prompt with No, so this can only list, never remove.
+        Key::FlatpakUnused => Some(flatpak_unused_preview()),
         _ => None,
     }
+}
+
+/// Flatpak has no documented dry-run flag, but `--assumeno` answers the prompt with No where it is
+/// supported. Where it isn't, flatpak rejects the unknown option and removes nothing; we then say
+/// so, and the user can still decide to go ahead from the confirm step.
+fn flatpak_unused_preview() -> Cmd {
+    const SCRIPT: &str = r#"out=$("$@" 2>&1); echo "$out"
+case "$out" in
+  *nknown*option*|*nrecognized*|*nvalid*option*) echo; echo "This Flatpak version can't preview. Nothing was removed. Flatpak only removes runtimes that no installed app needs." ;;
+esac
+exit 0"#;
+    Cmd::user(&["sh", "-c", SCRIPT, "syzygy-preview", "flatpak", "uninstall", "--unused", "--assumeno", "--noninteractive"])
+}
+
+/// Dry runs end by declining the transaction, which makes the tool exit non-zero. Wrap them so the
+/// panel shows the list as a normal result; the output (including any real error) is still shown.
+fn lenient(args: &[&str]) -> Cmd {
+    let mut a = vec!["sh", "-c", "\"$@\"; exit 0", "syzygy-preview"];
+    a.extend_from_slice(args);
+    Cmd::user(&a)
 }
 
 // ----------------------------------------------------------------------------- metrics
@@ -150,8 +172,13 @@ mod tests {
         for key in [Key::Check, Key::FlatpakUnused] {
             assert!(!command(key).pkexec, "{key:?} must not use pkexec");
         }
-        assert_eq!(preview(Key::Autoremove).map(|c| c.pkexec), Some(false));
-        assert!(preview(Key::Autoremove).unwrap().argv.contains(&"--assumeno".to_string()));
+        for k in [Key::Autoremove, Key::FlatpakUnused] {
+            let p = preview(k).unwrap();
+            assert!(!p.pkexec && p.argv.contains(&"--assumeno".to_string()), "{k:?} preview must be unprivileged and answer No");
+            assert!(!p.argv.contains(&"-y".to_string()));
+        }
+        let real = command(Key::FlatpakUnused).argv;
+        assert!(real.contains(&"--unused".to_string()) && !real.iter().any(|a| a == "--all" || a.starts_with("--delete")));
     }
 
     #[test]
@@ -165,6 +192,7 @@ mod tests {
     fn every_action_has_a_command_and_destructive_ones_confirm() {
         for a in &ACTIONS { assert!(!command(a.key).argv.is_empty()); }
         for k in [Key::Autoremove, Key::RpmDb, Key::Grub, Key::Initramfs, Key::FlatpakUnused] {
+            if matches!(k, Key::Autoremove | Key::FlatpakUnused) { assert!(preview(k).is_some(), "{k:?} needs a dry run"); }
             assert!(ACTIONS.iter().find(|a| a.key == k).unwrap().confirm.is_some(), "{k:?}");
         }
     }

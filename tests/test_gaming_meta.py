@@ -35,7 +35,10 @@ def test_runtime_includes_lutris_and_wayland_deps():
                 "mesa-vulkan-drivers", "mesa-vulkan-drivers.i686", "mesa-dri-drivers.i686"):
         assert pkg in tweaks.GAMING_RUNTIME
     assert "lutris" in tweaks.GAMING_PACKAGES
-    assert "p7zip" not in tweaks.GAMING_OPTIONAL  # replaced by 7zip since Fedora 44
+    # Slim-distro gaps that stopped Lutris on Perihelion (certifi import, lspci, 7za, xrandr):
+    for pkg in ("python3-certifi", "pciutils", "7zip-standalone"):
+        assert pkg in tweaks.GAMING_RUNTIME
+    assert "p7zip" not in tweaks.GAMING_OPTIONAL
 
 
 def test_script_installs_everything_in_one_transaction(monkeypatch):
@@ -56,6 +59,12 @@ def test_lutris_without_xrandr_offers_complete_install(fake_rpm):
     assert state.active
     assert state.note.startswith("Missing: xrandr")  # tweaks_tab → "Complete install"
     assert "Lutris won't start" in state.note
+
+
+def test_lutris_without_certifi_is_flagged(fake_rpm):
+    fake_rpm([*tweaks.GAMING_PACKAGES, *(p for p in tweaks.GAMING_RUNTIME if p != "python3-certifi")])
+    state = tweaks._probe_gaming(ENV)
+    assert "python3-certifi" in state.note and "Lutris won't start without python3-certifi" in state.note
 
 
 def test_64bit_mesa_does_not_satisfy_i686(fake_rpm):

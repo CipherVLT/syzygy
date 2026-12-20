@@ -179,10 +179,27 @@ pub fn search_flatpak(query: &str, limit: usize) -> Vec<Package> {
 }
 
 // ----------------------------------------------------------------------- commands
+/// Runtime a package needs but doesn't declare. Slim distros (Perihelion) have none of it, so
+/// installing Lutris on its own leaves it unable to start (xrandr, certifi) or to unpack its runtime.
+pub fn companions(name: &str) -> &'static [&'static str] {
+    match name {
+        "lutris" => &["xrandr", "python3-certifi", "pciutils", "vulkan-tools", "7zip-standalone"],
+        _ => &[],
+    }
+}
+
 pub fn cmd_install(p: &Package) -> Cmd {
     match p.source {
         Source::Flatpak => crate::flatpak::cmd_install(p.app_id.as_deref().unwrap_or(&p.name), &p.repo),
-        _ => Cmd::rpm(&["install", "-y", &p.name]),
+        _ => {
+            let extra = companions(&p.name);
+            if extra.is_empty() {
+                Cmd::rpm(&["install", "-y", &p.name])
+            } else {
+                // --skip-unavailable: a missing companion must never block the package itself.
+                Cmd::rpm(&["install", "-y", "--skip-unavailable", &p.name]).with(extra.iter().map(|s| s.to_string()))
+            }
+        }
     }
 }
 
@@ -262,6 +279,10 @@ mod tests {
     fn commands_follow_the_pkexec_rule() {
         let rpm = cmd_install(&Package::new("htop", "1", Source::Dnf));
         assert!(rpm.pkexec && rpm.argv[1..] == ["install", "-y", "htop"]);
+        let lutris = cmd_install(&Package::new("lutris", "1", Source::Dnf));
+        for dep in ["lutris", "xrandr", "python3-certifi", "pciutils", "7zip-standalone", "--skip-unavailable"] {
+            assert!(lutris.argv.contains(&dep.to_string()), "{dep}");
+        }
         let mut fp = Package::new("Firefox", "", Source::Flatpak);
         fp.app_id = Some("org.mozilla.firefox".into());
         fp.repo = "flathub".into();

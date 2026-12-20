@@ -26,16 +26,18 @@ GAMING_PACKAGES = ("steam", "lutris", "gamemode", "mangohud", "gamescope", "prot
 #  * XWayland – Lutris (GTK/X11 paths), Wine and most launchers need it on Wayland compositors;
 #  * Vulkan loader + Mesa Vulkan/DRI, 64- and 32-bit – DXVK/VKD3D and 32-bit Wine games;
 #  * vulkan-tools (vulkaninfo) – used to diagnose Vulkan in Lutris/Steam;
-#  * cabextract, unzip – used by Lutris installer scripts.
+#  * cabextract, unzip – used by Lutris installer scripts;
+#  * python3-certifi – Lutris refuses to start without it ("No module named 'certifi'");
+#  * pciutils (lspci) – GPU detection; 7zip-standalone (7za) – Lutris unpacks its runtime with it.
+# Slim distros (Perihelion) ship none of these, so they are probed, not optional.
 GAMING_RUNTIME = (
-    "xrandr", "xorg-x11-server-Xwayland",
+    "xrandr", "python3-certifi", "pciutils", "7zip-standalone", "xorg-x11-server-Xwayland",
     "vulkan-tools", "vulkan-loader", "vulkan-loader.i686",
     "mesa-vulkan-drivers", "mesa-vulkan-drivers.i686", "mesa-dri-drivers.i686",
     "cabextract", "unzip",
 )
-# Installed best-effort only (not probed): names that vary by release or may be absent from a
-# spin's repos. 7zip replaced p7zip in Fedora 44; 32-bit GameMode/MangoHud for 32-bit games.
-GAMING_OPTIONAL = ("7zip", "gamemode.i686", "mangohud.i686")
+# Installed best-effort only (not probed): 32-bit GameMode/MangoHud for 32-bit games.
+GAMING_OPTIONAL = ("gamemode.i686", "mangohud.i686")
 LUTRIS_FLATPAK = "net.lutris.Lutris"
 CODEC_EXTRAS = ("gstreamer1-plugins-bad-freeworld", "gstreamer1-plugins-ugly",
                 "gstreamer1-plugin-libav", "lame")
@@ -172,6 +174,11 @@ if command -v xrandr >/dev/null 2>&1; then
     echo "xrandr present – Lutris display detection OK"
 else
     echo "WARNING: xrandr is still missing – Lutris may fail to start." >&2
+fi
+if python3 -c "import certifi" >/dev/null 2>&1; then
+    echo "python3-certifi present – Lutris can import it"
+else
+    echo "WARNING: python3 'certifi' is still missing – Lutris will not start." >&2
 fi"""
     return ["bash", "-c", script]
 
@@ -254,8 +261,9 @@ def _probe_gaming(env: _Env) -> TweakState:
     if not missing_apps:
         # Apps are there; anything runtime-related missing → card offers "Complete install".
         note = f"Missing: {', '.join(missing_runtime)}" if missing_runtime else ""
-        if "lutris" in present and "xrandr" in missing_runtime:
-            note += " – Lutris won't start without xrandr."
+        blockers = [p for p in ("xrandr", "python3-certifi") if p in missing_runtime]
+        if "lutris" in present and blockers:
+            note += f" – Lutris won't start without {' and '.join(blockers)}."
         return TweakState(active=True, note=note)
     notes = []
     warning = ""

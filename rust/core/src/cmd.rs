@@ -27,10 +27,15 @@ pub fn dnf_bin() -> &'static str {
 
 /// Run `argv`, capture stdout/stderr, kill it after `timeout`. Never blocks forever, never panics.
 pub fn run(argv: &[&str], timeout: Duration) -> Output {
+    run_with_env(argv, timeout, &[])
+}
+
+/// Like [`run`], with extra environment variables (e.g. `LC_ALL=C` for parseable output).
+pub fn run_with_env(argv: &[&str], timeout: Duration, env: &[(&str, &str)]) -> Output {
     let Some((program, args)) = argv.split_first() else {
         return Output { error: Some("empty command".into()), ..Default::default() };
     };
-    let mut child = match Command::new(program).args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
+    let mut child = match Command::new(program).args(args).envs(env.iter().copied()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
         Ok(c) => c,
         Err(e) => return Output { error: Some(format!("Command not found: {program} ({e})")), code: Some(127), ..Default::default() },
     };

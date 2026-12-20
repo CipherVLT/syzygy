@@ -120,7 +120,8 @@ pub enum Msg {
     // updates
     UpdatesFilter(String),
     UpdatesRefresh,
-    UpdatesLoaded(Vec<UpdateItem>, Option<String>),
+    UpdatesLoaded(Vec<UpdateItem>, Option<syzygy_core::updates::Preview>, Option<String>),
+    UpdatesRaw,
     UpdatesToggle(String, bool),
     UpdatesSelectAll(bool),
     UpdatesRun,
@@ -323,7 +324,7 @@ impl State {
             | Msg::SearchStatus(_) | Msg::SearchDone(..) => return self.update_search(msg),
             Msg::InstalledLoaded(_) | Msg::InstalledFilter(_) | Msg::InstalledSource(_)
             | Msg::InstalledUserOnly(_) | Msg::InstalledMore | Msg::InstalledReload => return self.update_installed(msg),
-            Msg::UpdatesFilter(_) | Msg::UpdatesRefresh | Msg::UpdatesLoaded(..) | Msg::UpdatesToggle(..)
+            Msg::UpdatesFilter(_) | Msg::UpdatesRefresh | Msg::UpdatesLoaded(..) | Msg::UpdatesRaw | Msg::UpdatesToggle(..)
             | Msg::UpdatesSelectAll(_) | Msg::UpdatesRun => return self.update_updates(msg),
             Msg::FlatpakLoaded(_) | Msg::FlatpakFilter(_) | Msg::FlatpakReload | Msg::FlatpakUpdateAll
             | Msg::FlatpakRepair => return self.update_flatpak(msg),

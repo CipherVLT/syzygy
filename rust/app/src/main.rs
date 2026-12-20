@@ -218,8 +218,9 @@ impl State {
         use syzygy_core::cmd::Cmd;
         let spec = std::env::var("SYZYGY_DEMO").unwrap_or_default();
         self.tab = match spec.split(',').next().unwrap_or("") { "installed" => Tab::Installed, "updates" => Tab::Updates, _ => Tab::Search };
-        self.terra = Some(TerraStatus::Missing);
+        self.terra = Some(if spec.contains("enabled") { TerraStatus::Enabled } else { TerraStatus::Missing });
         self.search.demo_seed();
+        if spec.contains("terra") { self.search.source = SourceFilter::Terra; }
         self.installed.demo_seed();
         self.updates.demo_seed();
         self.row = Some("rpm:lutris-0.5.22-5.fc45.x86_64".into());

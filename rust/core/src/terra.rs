@@ -127,6 +127,12 @@ mod tests {
     }
 
     #[test]
+    fn real_dnf5_repolist_from_perihelion() {
+        let out = "terra                                                      Terra 45                                                  enabled\nterra-source                                               Terra 45 - Source                                        disabled\n";
+        assert_eq!(status_from_repolist(out), TerraStatus::Enabled);
+    }
+
+    #[test]
     fn enable_command_is_pkexec_and_not_shell_expanded() {
         let c = cmd_enable();
         assert!(c.pkexec && c.argv.iter().any(|a| a.starts_with("terra-bootstrap,") && a.ends_with("terra$releasever")));

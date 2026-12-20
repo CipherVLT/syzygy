@@ -47,6 +47,8 @@ impl SearchState {
             mk("lutris", "0.5.22-5.fc45", Source::Dnf, "fedora", true, "Install and play any video game easily"),
             mk("Lutris", "0.5.23", Source::Flatpak, "flathub", false, "Open Gaming Platform"),
             mk("lutris-gtk", "0.5.23-1.fc45", Source::Terra, "terra", false, "Lutris from Terra"),
+            mk("wine-mono", "10.4.1-3.fc45", Source::Dnf, "fedora", true, "Mono for Wine"),
+            mk("wineasio", "1.3.0-1.fc45", Source::Terra, "terra", false, "ASIO driver"),
             mk("ProtonPlus", "0.6.10", Source::Flatpak, "flathub", true, "Manage Proton and Wine builds"),
             mk("lutris-extras", "1.0-1.fc45", Source::Copr, "copr:fedorainfracloud.org:x:y", false, "COPR addon"),
         ];
@@ -114,14 +116,16 @@ impl State {
         Task::batch(tasks)
     }
 
-    /// Slim prompt shown while Terra isn't enabled.
-    fn terra_banner(&self) -> Option<Element<'_, Msg>> {
-        let st = self.terra?;
-        let label = match st { TerraStatus::Enabled => return None, TerraStatus::Disabled => "Enable Terra", TerraStatus::Missing => "Add Terra" };
-        let why = "1,000+ extra packages Fedora doesn't ship (base repo only)";
+    /// Shown only inside the Terra view, and only while Terra is known to be off.
+    fn terra_panel(&self) -> Option<Element<'_, Msg>> {
+        if self.search.source != SourceFilter::Terra { return None; }
+        let (title, why, label) = match self.terra? {
+            TerraStatus::Enabled => return None,
+            TerraStatus::Disabled => ("Terra is installed but disabled", "Turn it back on to search and install Terra packages.", "Enable Terra"),
+            TerraStatus::Missing => ("Terra isn't set up on this system", "Adds the base Terra repo (1,000+ packages Fedora doesn't ship) by installing terra-release.", "Install terra-release"),
+        };
         let line = row![
-            text("Terra repository is off").size(13).color(self.col("text")),
-            text(why).size(12).color(self.col("muted")).width(Length::Fill),
+            column![text(title).size(13).color(self.col("text")), text(why).size(12).color(self.col("muted"))].spacing(2).width(Length::Fill),
             self.primary(label, (!self.running()).then_some(Msg::TerraEnable)),
         ].spacing(12).align_y(iced::Alignment::Center);
         Some(self.card(line).into())
@@ -143,6 +147,12 @@ impl State {
             StatusFilter::NotInstalled => !p.installed,
         }).collect();
         let (muted, text_c) = (self.col("muted"), self.col("text"));
+        let terra_note = match (s.source, self.terra) {
+            (SourceFilter::Terra, Some(TerraStatus::Enabled)) => "  ·  Terra: enabled",
+            (SourceFilter::Terra, Some(TerraStatus::Disabled)) => "  ·  Terra: disabled",
+            (SourceFilter::Terra, Some(TerraStatus::Missing)) => "  ·  Terra: not set up",
+            _ => "",
+        };
         let status = if s.searched.chars().count() < MIN_QUERY {
             "Type at least two characters to search Fedora repos, COPR and Flatpak remotes.".to_string()
         } else if s.pending > 0 {
@@ -152,13 +162,14 @@ impl State {
         } else {
             format!("{} results for “{}”", shown.len(), s.searched)
         };
+        let status = format!("{status}{terra_note}");
 
         let mut list = column![].spacing(4);
         for p in shown {
             list = list.push(self.package_row(p, None, true));
         }
         let mut page = column![controls].spacing(10).height(Length::Fill);
-        if let Some(banner) = self.terra_banner() { page = page.push(banner); }
+        if let Some(panel) = self.terra_panel() { page = page.push(panel); }
         page.push(text(status).size(12).color(if s.pending > 0 { text_c } else { muted }))
             .push(scrollable(list.padding([0, 8])).height(Length::Fill).width(Length::Fill))
             .into()

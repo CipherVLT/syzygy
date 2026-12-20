@@ -12,6 +12,7 @@ pub mod desktop_blur;
 #[cfg(feature = "dnf5daemon")]
 pub mod dnf5d;
 pub mod devices;
+pub mod selfupdate;
 pub mod flatpak;
 pub mod fpm;
 pub mod installed;

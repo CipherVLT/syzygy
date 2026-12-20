@@ -24,7 +24,7 @@ pub fn cmd_regenerate_all() -> Cmd {
 
 fn marker() -> PathBuf {
     let base = std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config"));
-    base.join("syzygy-next/initramfs-pending")
+    base.join("syzygy/initramfs-pending")
 }
 
 /// Remember across restarts that a kernel was installed and the initramfs hasn't been rebuilt.

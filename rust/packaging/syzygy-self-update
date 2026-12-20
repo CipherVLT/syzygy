@@ -1,0 +1,65 @@
+#!/bin/sh
+# Syzygy self-updater (installed next to the `syzygy` binary).
+#
+#   syzygy-self-update build            as YOU: download the latest source and build it (cargo)
+#   syzygy-self-update install <file>   install a built binary over the running one
+#                                       (root via pkexec when the install dir is not yours)
+#
+# Building never runs as root. The privileged step only copies one file into place.
+set -eu
+
+SOURCE="${SYZYGY_SOURCE:-https://github.com/CipherVLT/syzygy}"
+REF="${SYZYGY_REF:-main}"
+case "$SOURCE" in https://github.com/*) ;; *) echo "Unsupported update source: $SOURCE" >&2; exit 1 ;; esac
+
+SELF="$(readlink -f "$0")"
+BINDIR="$(dirname "$SELF")"
+
+case "${1:-}" in
+build)
+    [ "$(id -u)" -ne 0 ] || { echo "Do not run the build step as root" >&2; exit 1; }
+    PATH="$HOME/.cargo/bin:$PATH"
+    command -v cargo >/dev/null 2>&1 || { echo "cargo not found – install Rust first: sudo dnf install cargo" >&2; exit 1; }
+    CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/syzygy/update"
+    mkdir -p "$CACHE"
+    rm -rf "$CACHE/src" "$CACHE/syzygy"
+    mkdir "$CACHE/src"
+    REPO="${SOURCE#https://github.com/}"
+    echo "==> Downloading $SOURCE ($REF)"
+    curl -fsSL --retry 3 -o "$CACHE/src.tar.gz" "$SOURCE/archive/$REF.tar.gz"
+    tar -xzf "$CACHE/src.tar.gz" -C "$CACHE/src" --strip-components=1
+    rm -f "$CACHE/src.tar.gz"
+    COMMIT="$(curl -fsSL --max-time 10 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$REF" 2>/dev/null | cut -c1-7 || true)"
+    export SYZYGY_COMMIT="${COMMIT:-unknown}"
+    echo "==> Building ${COMMIT:-unknown} with cargo (the first build takes a few minutes)"
+    # A persistent target dir keeps dependency builds, so later updates are much faster.
+    CARGO_TARGET_DIR="$CACHE/target" cargo build --release --locked -p syzygy-app --manifest-path "$CACHE/src/rust/Cargo.toml"
+    cp "$CACHE/target/release/syzygy" "$CACHE/syzygy.tmp"
+    mv -f "$CACHE/syzygy.tmp" "$CACHE/syzygy"
+    echo "✔  Built $CACHE/syzygy"
+    ;;
+install)
+    NEW="${2:-}"
+    [ -n "$NEW" ] && [ -f "$NEW" ] && [ ! -L "$NEW" ] || { echo "Usage: syzygy-self-update install <built binary>" >&2; exit 1; }
+    if [ "$(id -u)" -eq 0 ]; then
+        # Refuse anything that isn't a regular file owned by the user who asked for the update.
+        if [ -n "${PKEXEC_UID:-}" ] && [ "$(stat -c %u "$NEW")" != "$PKEXEC_UID" ]; then
+            echo "Refusing: $NEW is not owned by the requesting user" >&2; exit 1
+        fi
+    elif [ ! -w "$BINDIR" ]; then
+        echo "$BINDIR is not writable – run this step through pkexec" >&2; exit 1
+    fi
+    # Copy first, then validate the copy (so the file can't change after the check).
+    STAGE="$BINDIR/.syzygy.new.$$"
+    trap 'rm -f "$STAGE"' EXIT
+    install -m 755 "$NEW" "$STAGE"
+    [ "$(head -c 4 "$STAGE" | od -An -c | tr -d ' ')" = "177ELF" ] || { echo "Refusing: not an ELF executable" >&2; exit 1; }
+    [ "$(stat -c %s "$STAGE")" -gt 1000000 ] || { echo "Refusing: binary is suspiciously small" >&2; exit 1; }
+    # Atomic rename: a running Syzygy keeps its old file until you restart it.
+    mv -f "$STAGE" "$BINDIR/syzygy"
+    trap - EXIT
+    echo "✔  Installed $BINDIR/syzygy – restart Syzygy to use the new version."
+    ;;
+*)
+    echo "Usage: syzygy-self-update build | install <file>" >&2; exit 1 ;;
+esac

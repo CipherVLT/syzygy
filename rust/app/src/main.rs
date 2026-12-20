@@ -31,7 +31,15 @@ use syzygy_core::models::Package;
 use syzygy_core::terra::{self, TerraStatus};
 use syzygy_core::updates::UpdateItem;
 
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const COMMIT: &str = env!("SYZYGY_BUILD_COMMIT");
+
 fn main() -> iced::Result {
+    match std::env::args().nth(1).as_deref() {
+        Some("--version" | "-V") => { println!("syzygy {VERSION} ({COMMIT})"); return Ok(()); }
+        Some("--help" | "-h") => { println!("syzygy {VERSION} – package and system manager for Fedora\n\nUsage: syzygy [--version]"); return Ok(()); }
+        _ => {}
+    }
     iced::application(State::boot, State::update, State::view)
         .title("Syzygy")
         .window(iced::window::Settings {
@@ -148,6 +156,9 @@ pub enum Msg {
     MaintStats(syzygy_core::maintenance::Stats),
     MaintFilter(maintenance_tab::CatFilter),
     MaintRun(syzygy_core::maintenance::Key),
+    SelfChecked(maintenance_tab::SelfCheck),
+    SelfCheck,
+    SelfUpdate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,12 +197,17 @@ fn config_file() -> std::path::PathBuf {
     let base = std::env::var("XDG_CONFIG_HOME").map(Into::into).unwrap_or_else(|_| {
         std::path::Path::new(&std::env::var("HOME").unwrap_or_default()).join(".config")
     });
-    base.join("syzygy-next/scheme")
+    base.join("syzygy/scheme")
+}
+
+/// Settings written by the pre-release builds lived in `syzygy-next/`.
+fn legacy_config_file() -> std::path::PathBuf {
+    config_file().parent().and_then(|d| d.parent()).map(|b| b.join("syzygy-next/scheme")).unwrap_or_default()
 }
 
 fn load_scheme() -> String {
     std::env::var("SYZYGY_SCHEME").ok().filter(|s| s == "light" || s == "dark").unwrap_or_else(|| {
-        match std::fs::read_to_string(config_file()).ok().as_deref().map(str::trim) {
+        match std::fs::read_to_string(config_file()).or_else(|_| std::fs::read_to_string(legacy_config_file())).ok().as_deref().map(str::trim) {
             Some("light") => "light".into(),
             _ => "dark".into(),
         }
@@ -324,6 +340,7 @@ impl State {
                     Tab::Tweaks if self.tweaks.needs_load() => self.load_tweaks(),
                     Tab::Fpm if self.fpm.needs_load() => self.load_fpm(),
                     Tab::Devices if self.devices.needs_load() => self.load_devices(),
+                    Tab::Devices => self.scan_firmware(),
                     _ => Task::none(),
                 };
             }
@@ -396,7 +413,7 @@ impl State {
             | Msg::UpdatesSelectAll(_) | Msg::UpdatesRun | Msg::InitramfsRegen | Msg::InitramfsDismiss => return self.update_updates(msg),
             Msg::FlatpakLoaded(_) | Msg::FlatpakFilter(_) | Msg::FlatpakReload | Msg::FlatpakUpdateAll
             | Msg::FlatpakRepair => return self.update_flatpak(msg),
-            Msg::MaintStats(_) | Msg::MaintFilter(_) | Msg::MaintRun(_) => return self.update_maintenance(msg),
+            Msg::MaintStats(_) | Msg::MaintFilter(_) | Msg::MaintRun(_) | Msg::SelfChecked(_) | Msg::SelfCheck | Msg::SelfUpdate => return self.update_maintenance(msg),
         }
         Task::none()
     }

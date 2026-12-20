@@ -47,8 +47,12 @@ pub struct FirmwareReport { pub available: bool, pub devices: Vec<FwupdDevice> }
 
 impl FirmwareReport { pub fn updates(&self) -> usize { self.devices.iter().filter(|d| d.has_update).count() } }
 
-pub fn get_firmware_report() -> FirmwareReport {
+/// `refresh_metadata`: run a normal (non-forced) `fwupdmgr refresh` first so the update list is
+/// current. fwupdmgr skips the download itself when the metadata is still fresh; offline or a
+/// declined authorization is not an error – we then simply use the cached metadata.
+pub fn get_firmware_report(refresh_metadata: bool) -> FirmwareReport {
     if !which("fwupdmgr") { return FirmwareReport::default(); }
+    if refresh_metadata { let _ = run(&["fwupdmgr", "refresh"], Duration::from_secs(90)); }
     let devices = { let o = run(&["fwupdmgr", "get-devices", "--json"], Duration::from_secs(60)); if o.stdout.trim().is_empty() { vec![] } else { parse_fwupd_json(&o.stdout) } };
     // Exit 2 means "no updates available" – not an error.
     let upd = run(&["fwupdmgr", "get-updates", "--json"], Duration::from_secs(60));

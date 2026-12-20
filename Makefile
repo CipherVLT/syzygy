@@ -1,4 +1,4 @@
-.PHONY: install run dev dev-run update uninstall clean test
+.PHONY: install-rust uninstall-rust install run dev dev-run update uninstall clean test
 
 install:
 	./build.sh
@@ -24,3 +24,9 @@ clean:
 
 test:
 	python3 -m pytest -q
+
+install-rust:
+	rust/packaging/install.sh
+
+uninstall-rust:
+	rust/packaging/install.sh --uninstall

@@ -14,6 +14,8 @@ pub enum Key { Firmware, Gpu, Pci(String), Usb(String), Audio, Network, Raw }
 #[derive(Clone, Debug)]
 pub enum DevMsg {
     FwLoaded(FirmwareReport),
+    /// Tab (re)opened or Reload pressed: scan firmware again.
+    RescanFw,
     HwLoaded(HardwareReport),
     Reload,
     Select(Key),
@@ -41,10 +43,12 @@ pub struct DevState {
     detail: Option<Detail>,
     details: Option<PciDetails>,
     profiles: Option<Vec<ProfileState>>,
+    fw_refreshed: bool,
+    fw_loading: bool,
 }
 
 impl Default for DevState {
-    fn default() -> Self { Self { loaded: false, loading: false, fw: None, hw: None, key: Key::Firmware, detail: None, details: None, profiles: None } }
+    fn default() -> Self { Self { loaded: false, loading: false, fw: None, hw: None, key: Key::Firmware, detail: None, details: None, profiles: None, fw_refreshed: false, fw_loading: false } }
 }
 
 impl DevState {
@@ -69,18 +73,28 @@ impl DevState {
     }
 }
 
-fn load_fw() -> FirmwareReport { dev::get_firmware_report() }
+fn load_fw(refresh: bool) -> FirmwareReport { dev::get_firmware_report(refresh) }
 fn load_hw() -> HardwareReport { dev::get_hardware_report() }
 
 impl State {
     pub fn load_devices(&mut self) -> Task<Msg> {
         self.devices.loading = true;
         let mut tasks = vec![
-            Task::perform(async { tokio::task::spawn_blocking(load_fw).await.unwrap_or_default() }, |r| Msg::Dev(DevMsg::FwLoaded(r))),
+            self.scan_firmware(),
             Task::perform(async { tokio::task::spawn_blocking(load_hw).await.unwrap_or_default() }, |r| Msg::Dev(DevMsg::HwLoaded(r))),
         ];
         if let Some(Detail::Pci(d)) = &self.devices.detail { if d.is_gpu() { tasks.push(self.load_profiles(d)); } }
         Task::batch(tasks)
+    }
+
+    /// Firmware status is never trusted from an old scan: every visit re-reads fwupd, and the
+    /// metadata itself is refreshed once per session (and on Reload) so new LVFS releases show up.
+    pub fn scan_firmware(&mut self) -> Task<Msg> {
+        if self.devices.fw_loading { return Task::none(); }
+        self.devices.fw_loading = true;
+        let refresh = !self.devices.fw_refreshed;
+        self.devices.fw_refreshed = true;
+        Task::perform(async move { tokio::task::spawn_blocking(move || load_fw(refresh)).await.unwrap_or_default() }, |r| Msg::Dev(DevMsg::FwLoaded(r)))
     }
 
     fn load_profiles(&self, d: &PciDevice) -> Task<Msg> {
@@ -97,9 +111,10 @@ impl State {
 
     pub fn update_devices(&mut self, msg: DevMsg) -> Task<Msg> {
         match msg {
-            DevMsg::FwLoaded(r) => { self.devices.fw = Some(r); self.devices.loaded = true; self.devices.loading = false; }
+            DevMsg::FwLoaded(r) => { self.devices.fw = Some(r); self.devices.loaded = true; self.devices.loading = false; self.devices.fw_loading = false; }
+            DevMsg::RescanFw => return self.scan_firmware(),
             DevMsg::HwLoaded(r) => { self.devices.hw = Some(r); self.devices.loaded = true; self.devices.loading = false; }
-            DevMsg::Reload => { self.devices.fw = None; self.devices.hw = None; return self.load_devices(); }
+            DevMsg::Reload => { self.devices.fw = None; self.devices.hw = None; self.devices.fw_refreshed = false; self.devices.fw_loading = false; return self.load_devices(); }
             DevMsg::Select(k) => { self.devices.key = k; self.devices.detail = None; self.confirm = None; }
             DevMsg::Back => { self.devices.detail = None; self.confirm = None; }
             DevMsg::ShowPci(slot) => {
@@ -188,7 +203,7 @@ impl State {
 
     fn firmware_page(&self) -> Element<'_, Msg> {
         let idle = !self.running();
-        let Some(fw) = &self.devices.fw else { return text("Asking fwupd for devices and updates…").size(13).color(self.col("subtext")).into() };
+        let Some(fw) = &self.devices.fw else { return text("Refreshing firmware metadata and checking for updates…").size(13).color(self.col("subtext")).into() };
         if !fw.available { return self.info_card("fwupd not available".into(), vec![], String::new(), "Install fwupd to manage firmware: sudo dnf install fwupd".into()); }
         let n = fw.updates();
         let all: Element<'_, Msg> = if self.confirm.as_deref() == Some("dev:fwall") {

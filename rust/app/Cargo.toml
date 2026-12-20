@@ -1,11 +1,12 @@
 [package]
 name = "syzygy-app"
-version = "0.0.1"
+version = "0.5.0"
 edition = "2021"
 publish = false
+build = "build.rs"
 
 [[bin]]
-name = "syzygy-next"
+name = "syzygy"
 path = "src/main.rs"
 
 [dependencies]

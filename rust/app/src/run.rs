@@ -59,8 +59,9 @@ impl Run {
 
     /// Per-frame animation step (easing of the bar).
     pub fn tick(&mut self, now: Instant) {
+        let dt = now.saturating_duration_since(self.now).as_secs_f32();
         self.now = now;
-        self.progress.tick();
+        self.progress.tick_dt(dt);
     }
 
     fn push(&mut self, line: String) {

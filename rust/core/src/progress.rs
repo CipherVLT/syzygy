@@ -86,9 +86,14 @@ impl Progress {
     }
 
     /// Advance the eased display value (call every frame).
-    pub fn tick(&mut self) {
+    pub fn tick(&mut self) { self.tick_dt(1.0 / 30.0); }
+
+    /// Frame-rate independent easing: `dt` seconds since the last call. The glide speed is the
+    /// same at 30, 60 or 240 fps (0.14 per 1/30 s).
+    pub fn tick_dt(&mut self, dt: f32) {
         let d = self.target - self.shown;
-        self.shown = if d.abs() < 0.002 { self.target } else { self.shown + d * 0.14 };
+        let k = 1.0 - (1.0f32 - 0.14).powf(dt.clamp(0.0, 0.25) * 30.0);
+        self.shown = if d.abs() < 0.002 { self.target } else { self.shown + d * k };
     }
 
     pub fn fraction(&self) -> Option<f32> { self.seen.then_some(self.shown) }
@@ -169,5 +174,14 @@ mod tests {
         assert_eq!(format_elapsed(75.9), "1:15");
         assert_eq!(format_elapsed(3725.0), "1:02:05");
         assert_eq!(format_elapsed(-4.0), "0:00");
+    }
+
+    #[test]
+    fn easing_speed_does_not_depend_on_frame_rate() {
+        let (mut slow, mut fast) = (Progress::new(1), Progress::new(1));
+        slow.target = 1.0; fast.target = 1.0;
+        for _ in 0..30 { slow.tick_dt(1.0 / 30.0); }
+        for _ in 0..240 { fast.tick_dt(1.0 / 240.0); }
+        assert!((slow.shown - fast.shown).abs() < 0.01, "{} vs {}", slow.shown, fast.shown);
     }
 }

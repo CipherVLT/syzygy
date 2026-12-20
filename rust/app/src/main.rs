@@ -31,6 +31,9 @@ use syzygy_core::models::Package;
 use syzygy_core::terra::{self, TerraStatus};
 use syzygy_core::updates::UpdateItem;
 
+/// Upper bound for redraws while animating (~240 fps).
+const MIN_FRAME: Duration = Duration::from_micros(4_100);
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const COMMIT: &str = env!("SYZYGY_BUILD_COMMIT");
 
@@ -110,6 +113,8 @@ pub enum Msg {
     Run(run::RunEvent),
     DismissRun,
     Tick(Instant),
+    /// Wakes the redraw loop after a throttled frame (changes no state).
+    Wake,
     Resized(iced::Size),
     /// Install / remove etc. from a package row (remove needs a second click to confirm).
     Act(Package, Action),
@@ -166,6 +171,7 @@ pub enum Action { Install, Remove }
 
 pub struct State {
     pub tab: Tab,
+    last_frame: Instant,
     pub eff: Effective,
     pub tok: BTreeMap<String, String>,
     pub run: Option<run::Run>,
@@ -239,6 +245,7 @@ impl State {
             initramfs_pending: syzygy_core::initramfs::pending(),
             has_dracut: syzygy_core::initramfs::dracut_available(),
             regen_running: false,
+            last_frame: Instant::now(),
             win_w: demo_width(),
             search: Default::default(),
             installed: Default::default(),
@@ -350,10 +357,18 @@ impl State {
                 let _ = std::fs::write(path, scheme);
             }
             Msg::Tick(now) => {
+                // Cap at ~240 fps: on faster displays wait out the rest of the frame budget
+                // (Wake keeps the redraw loop alive without touching state).
+                let since = now.saturating_duration_since(self.last_frame);
+                if since < MIN_FRAME {
+                    return Task::perform(tokio::time::sleep(MIN_FRAME - since), |_| Msg::Wake);
+                }
+                self.last_frame = now;
                 if let Some(r) = self.run.as_mut() {
                     r.tick(now);
                 }
             }
+            Msg::Wake => {}
             Msg::DismissRun => {
                 if !self.running() {
                     self.run = None;
@@ -466,7 +481,10 @@ impl State {
     fn subscription(&self) -> Subscription<Msg> {
         let resize = iced::window::resize_events().map(|(_, size)| Msg::Resized(size));
         if self.running() {
-            Subscription::batch([resize, time::every(Duration::from_millis(33)).map(Msg::Tick)])
+            // Display-synced: one tick per compositor frame, so animation and redraws follow the
+            // monitor's refresh rate (60, 144, 165 …). The slow timer is only a safety net for
+            // windows that receive no frame callbacks (e.g. hidden), so elapsed time still moves.
+            Subscription::batch([resize, iced::window::frames().map(Msg::Tick), time::every(Duration::from_millis(250)).map(Msg::Tick)])
         } else {
             resize
         }
